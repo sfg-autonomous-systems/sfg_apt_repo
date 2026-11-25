@@ -2,7 +2,7 @@ name: Build Internal Packages
 
 on:
   push:
-    branches: [main]
+    branches: [main, test-sfg-apt-source]
     paths: [src/**, scripts/build_internal_packages.py, scripts/package_storage.py, scripts/debian_package.py]
   pull_request:
     paths: [src/**, scripts/build_internal_packages.py, scripts/package_storage.py, scripts/debian_package.py]
@@ -30,12 +30,12 @@ jobs:
     # The uploader app secrets are environment secrets restricted to the default branch.
     # Only pushes and manual runs on the default branch upload packages, so pull requests run
     # without the environment.
-    environment: ${{ github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch && 'apt-repo-uploader' || '' }}
+    environment: ${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'test-sfg-apt-source') && 'apt-repo-uploader' || '' }}
 
     steps:
       - name: Generate Token
         id: generate-token
-        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        if: github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'test-sfg-apt-source')
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ secrets.SFG_APT_REPO_UPLOADER_APP_CLIENT_ID }}
