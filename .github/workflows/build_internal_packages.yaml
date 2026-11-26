@@ -6,6 +6,8 @@ on:
     paths: [src/**, scripts/build_internal_packages.py, scripts/package_storage.py, scripts/debian_package.py]
   pull_request:
     paths: [src/**, scripts/build_internal_packages.py, scripts/package_storage.py, scripts/debian_package.py]
+  # Rebuild missing packages by hand, e.g. after a failed run.
+  workflow_dispatch:
 
 # Serialize package uploads with submitted-package processing so both workflows
 # cannot check and update the package releases at the same time.
@@ -21,13 +23,14 @@ jobs:
   build_internal_packages:
     runs-on: ubuntu-24.04
     # The uploader app secrets are environment secrets restricted to the main branch.
-    # Only pushes to main upload packages, so pull requests run without the environment.
-    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'apt-repo-uploader' || '' }}
+    # Only pushes to main and manual runs on main upload packages, so pull requests run without
+    # the environment.
+    environment: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'apt-repo-uploader' || '' }}
 
     steps:
       - name: Generate Token
         id: generate-token
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ secrets.SFG_APT_REPO_UPLOADER_APP_CLIENT_ID }}
@@ -40,18 +43,18 @@ jobs:
           fetch-depth: 0
 
       # Builds every src/<package> that is missing from its release into build/<release name>/.
-      # Only pushes upload the built packages. Pull requests compare against the releases of their
-      # target branch.
+      # Runs with the uploader token upload the built packages. Pull requests compare against the
+      # releases of their target branch.
       - name: Build and Upload Internal Packages
         env:
-          # Pull requests only read the releases, so they fall back to the default token.
+          # Runs without the uploader token only read the releases with the default token.
           GH_TOKEN: ${{ steps.generate-token.outputs.token || github.token }}
           BRANCH: ${{ github.base_ref || github.ref_name }}
           DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           DIFF_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           arguments=(--branch "${BRANCH}" --diff-base "${DIFF_BASE}" --diff-head "${DIFF_HEAD}")
-          if [ "${{ github.event_name }}" = "push" ]; then
+          if [ "${{ steps.generate-token.outcome }}" = "success" ]; then
             arguments+=(--upload)
           fi
           python3 "scripts/build_internal_packages.py" "${arguments[@]}"
