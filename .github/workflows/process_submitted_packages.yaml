@@ -31,7 +31,7 @@ concurrency:
 jobs:
   process_submitted_packages:
     runs-on: ubuntu-24.04
-    # The uploader app secrets are environment secrets restricted to protected branches.
+    # The uploader app secrets are environment secrets restricted to the main branch.
     environment: apt-repo-uploader
     steps:
       - name: Generate Token

@@ -147,7 +147,7 @@ Do this when a repository starts publishing packages, and undo it when it stops.
 5. Go to **Credentials** > **Key pairs** and generate a new key (`.pem` file).
 6. In the left sidebar, click **Install App** and install it **only** on this repository.
 7. Navigate to this repository's **Settings** > **Environments**, click **New environment**, name it `apt-repo-uploader`, and click **Configure environment**.
-8. Under **Deployment branches and tags** select **Protected branches only**.
+8. Under **Deployment branches and tags** select **Selected branches and tags**, click **Add deployment branch or tag rule**, and add the branch `main`.
 9. Under **Environment secrets**, click **Add environment secret** and add the following secrets:
     | Name                                    | Value                                                        |
     | --------------------------------------- | ------------------------------------------------------------ |

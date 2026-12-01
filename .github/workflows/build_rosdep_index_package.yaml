@@ -20,7 +20,7 @@ permissions:
 jobs:
   build_rosdep_index_package:
     runs-on: ubuntu-24.04
-    # The uploader app secrets are environment secrets restricted to protected branches.
+    # The uploader app secrets are environment secrets restricted to the main branch.
     # Only pushes to main commit packages, so pull requests run without the environment.
     environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'apt-repo-uploader' || '' }}
     steps:
