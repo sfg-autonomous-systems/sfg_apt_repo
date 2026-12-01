@@ -23,6 +23,7 @@ jobs:
     # The uploader app secrets are environment secrets restricted to the main branch.
     # Only pushes to main commit packages, so pull requests run without the environment.
     environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'apt-repo-uploader' || '' }}
+
     steps:
       - name: Generate Token
         id: generate-token
