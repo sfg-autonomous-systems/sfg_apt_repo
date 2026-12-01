@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     # The uploader app secrets are environment secrets restricted to the main branch.
     environment: apt-repo-uploader
+
     steps:
       # The submitter App key is an org secret, so anyone holding it can dispatch this
       # workflow with arbitrary inputs. Validate them before generating any token, and pass
