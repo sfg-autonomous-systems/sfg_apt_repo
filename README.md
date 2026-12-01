@@ -45,8 +45,8 @@ To publish a package to this repository, your worker repository must build the p
 
 Your repository must have access to the following organization-level secrets:
 
-* `SFG_APT_REPO_SUBMITTER_APP_CLIENT_ID`
-* `SFG_APT_REPO_SUBMITTER_APP_PRIVATE_KEY`
+- `SFG_APT_REPO_SUBMITTER_APP_CLIENT_ID`
+- `SFG_APT_REPO_SUBMITTER_APP_PRIVATE_KEY`
 
 > [!note]
 > Only repositories that actually need to publish packages should have access to these secrets. If your repository needs to publish packages, ask an organization owner to grant it access to the secrets, see [Grant a Repository Access to the Submitter Secrets](#grant-a-repository-access-to-the-submitter-secrets).
@@ -146,12 +146,14 @@ Do this when a repository starts publishing packages, and undo it when it stops.
 4. Save the **Client ID**.
 5. Go to **Credentials** > **Key pairs** and generate a new key (`.pem` file).
 6. In the left sidebar, click **Install App** and install it **only** on this repository.
-7. Navigate to the organization's **Settings** > **Secrets and variables** > **Actions** and add the following organization secrets:
-    | Name                                    | Value                                                        | Repository access                       |
-    | --------------------------------------- | ------------------------------------------------------------ | --------------------------------------- |
-    | `SFG_APT_REPO_UPLOADER_APP_CLIENT_ID`   | Paste the Client ID copied previously.                       | Selected repositories > this repository |
-    | `SFG_APT_REPO_UPLOADER_APP_PRIVATE_KEY` | Paste the **entire** contents of the downloaded `.pem` file. | Selected repositories > this repository |
-8. Delete the downloaded `.pem` file.
+7. Navigate to this repository's **Settings** > **Environments**, click **New environment**, name it `apt-repo-uploader`, and click **Configure environment**.
+8. Under **Deployment branches and tags** select **Protected branches only**.
+9. Under **Environment secrets**, click **Add environment secret** and add the following secrets:
+    | Name                                    | Value                                                        |
+    | --------------------------------------- | ------------------------------------------------------------ |
+    | `SFG_APT_REPO_UPLOADER_APP_CLIENT_ID`   | Paste the Client ID copied previously.                       |
+    | `SFG_APT_REPO_UPLOADER_APP_PRIVATE_KEY` | Paste the **entire** contents of the downloaded `.pem` file. |
+10. Delete the downloaded `.pem` file.
 
 ### Allow the Uploader App to Commit to Protected Branches
 
