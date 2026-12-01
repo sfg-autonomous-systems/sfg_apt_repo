@@ -87,7 +87,7 @@ jobs:
 | --------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `submitter_app_client_id`   | yes                                      | Client ID of the submitter GitHub App.                                                                     |
 | `submitter_app_private_key` | yes                                      | Private key of the submitter GitHub App.                                                                   |
-| `distribution`              | yes                                      | Target Ubuntu distribution, e.g. `jammy` or `noble`.                                                       |
+| `distribution`              | yes                                      | Target Ubuntu distribution.                                                                                |
 | `path`                      | exactly one of `path` or `artifact_name` | Path to the packages to upload. The action uploads them as an artifact.                                    |
 | `artifact_name`             | exactly one of `path` or `artifact_name` | Name of an artifact the current run already uploaded. Skips the upload and submits that artifact directly. |
 
