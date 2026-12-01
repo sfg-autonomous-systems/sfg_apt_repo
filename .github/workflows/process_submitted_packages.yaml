@@ -16,6 +16,7 @@ on:
       run_id:
         required: true
         type: string
+
 # Ensure package-processing runs are serialized through one queue so they do not overlap
 # and race each other while updating the apt repository. By default, GitHub Actions only
 # keeps one run pending per concurrency group; when another run is queued, it replaces
@@ -30,6 +31,8 @@ concurrency:
 jobs:
   process_submitted_packages:
     runs-on: ubuntu-24.04
+    # The uploader app secrets are environment secrets restricted to protected branches.
+    environment: apt-repo-uploader
     steps:
       - name: Generate Token
         id: generate-token
