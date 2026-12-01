@@ -1,0 +1,26 @@
+[global]
+disable = [
+    "MD013", # Allow lines of any length, as paragraphs are written on one line.
+    "MD031", # Allow code blocks without surrounding blank lines, so lists containing them stay tight.
+    "MD058", # Allow tables without surrounding blank lines, so lists containing them stay tight.
+]
+extend-enable = [
+    "MD060", # Require aligned table columns.
+    "MD063", # Require Title Case headings.
+    "MD084", # Report invisible Unicode characters.
+    "MD087", # Report disable comments that suppress nothing.
+    "MD088", # Require ASCII quotes.
+    "MD095", # Report confusable non-ASCII characters in link destinations.
+]
+
+[MD004]
+style = "dash" # Use "-" for unordered lists in every file.
+
+[MD033]
+allowed-elements = ["no-markdown-equivalent"] # Allow HTML that has no Markdown equivalent.
+
+[MD059]
+prohibited-texts = ["click here", "link", "more"] # Allow "here" as link text.
+
+[MD063]
+ignore-words = ["Up"] # Allow "Set Up" as a phrasal verb.
