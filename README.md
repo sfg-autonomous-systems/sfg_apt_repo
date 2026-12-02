@@ -87,7 +87,7 @@ jobs:
 | --------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `submitter_app_client_id`   | yes                                      | Client ID of the submitter GitHub App.                                                                     |
 | `submitter_app_private_key` | yes                                      | Private key of the submitter GitHub App.                                                                   |
-| `distribution`              | yes                                      | Target Ubuntu distribution, or `all` for packages that are installable on every distribution. `all` stores the packages once in the `common` release. |
+| `distribution`              | yes                                      | Target Ubuntu distribution, or `all` to store packages once for every distribution.                        |
 | `path`                      | exactly one of `path` or `artifact_name` | Path to the packages to upload. The action uploads them as an artifact.                                    |
 | `artifact_name`             | exactly one of `path` or `artifact_name` | Name of an artifact the current run already uploaded. Skips the upload and submits that artifact directly. |
 
@@ -104,14 +104,14 @@ Packages are not stored in git. They are stored as assets of these GitHub releas
 | `common`            | Packages that are installable on every distribution, stored once | every distribution     |
 | `jammy`, `noble`, … | Packages built for one Ubuntu distribution                       | that distribution only |
 
-The [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow downloads all releases and rebuilds the APT repository on GitHub Pages from them. A new distribution only needs its first submitted package. It then also gets every package of the `common` release.
+The [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow downloads all releases and rebuilds the APT repository on GitHub Pages from them. To add a new distribution, add it to the allowed distributions in [Process Submitted Package(s)](.github/workflows/process_submitted_packages.yaml) and to the tag ruleset, see [Protect the Package Releases](#protect-the-package-releases). Its first submitted package then creates its release, and it also gets every package of the `common` release.
 
 Every upload is checked before anything is uploaded, see [scripts/package_storage.py](scripts/package_storage.py):
 
-* A package version can only be uploaded once. Submitting identical content again, e.g. by re-running the processing workflow, is skipped. A rebuilt package is never identical, so different content under an existing version fails, increment the `Version` instead.
-* A package must be stored either in `common` or in distribution releases, never both.
-* Only assets uploaded by the `sfg-apt-repo-uploader` app are trusted. An asset uploaded by anyone else, e.g. by hand, blocks uploads of the same package and makes the publish workflow fail until it is deleted.
-* GitHub replaces `~` and `:` in asset names with `.`. Each asset's label therefore holds the exact filename `<Package>_<Version>_<Architecture>.deb`. Two versions that only differ in these characters, e.g. `1.0.0~jammy1` and `1.0.0.jammy1`, can't both be stored.
+- A package version can only be uploaded once. Submitting identical content again, e.g. by re-running the processing workflow, is skipped. A rebuilt package is never identical, so different content under an existing version fails, increment the `Version` instead.
+- A package must be stored either in `common` or in distribution releases, never both.
+- Only assets uploaded by the `sfg-apt-repo-uploader` app are trusted. An asset uploaded by anyone else, e.g. by hand, blocks uploads of the same package and makes the publish workflow fail until it is deleted.
+- GitHub replaces `~` and `:` in asset names with `.`. Each asset's label therefore holds the exact filename `<Package>_<Version>_<Architecture>.deb`. Two versions that only differ in these characters, e.g. `1.0.0~jammy1` and `1.0.0.jammy1`, can't both be stored.
 
 Runs on branches other than `main` use separate releases with the `test-` prefix, e.g. `test-jammy`, and never touch the production releases.
 
@@ -190,7 +190,7 @@ GitHub has no per-release permissions: everyone with write access to this reposi
 1. Navigate to this repository's **Settings** > **Rules** > **Rulesets** and click **New ruleset** > **New tag ruleset**.
 2. Set **Ruleset name** to `Package Releases` and **Enforcement status** to **Active**.
 3. Under **Bypass list** click **Add bypass** and select the `sfg-apt-repo-uploader` app.
-4. Under **Target tags** add the patterns `common`, `jammy`, `noble` and `test-*`. Add every new distribution here as well.
+4. Under **Target tags** add the patterns `common`, `jammy`, `noble` and `test-*`. Add every new distribution here as well, see [Package Storage](#package-storage).
 5. Enable **Restrict updates** and **Restrict deletions**, then click **Create**.
 
 Keep **Settings** > **General** > **Releases** > **Enable release immutability** disabled. The releases are updated with new assets over time.
@@ -242,5 +242,5 @@ The scripts in [scripts/](scripts/) are tested with `python3 -m unittest discove
     ```bash
     GH_TOKEN="$(gh auth token)" python3 tests/e2e_release_storage.py --repository sfg-autonomous-systems/release-asset-name-test
     ```
-    Each run uses its own tag prefix `e2e-<timestamp>-` and leaves its releases in place for inspection.
+   Each run uses its own tag prefix `e2e-<timestamp>-` and leaves its releases in place for inspection.
 3. Delete the repository when it is no longer needed.

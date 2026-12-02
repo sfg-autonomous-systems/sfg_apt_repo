@@ -20,9 +20,14 @@ permissions:
 jobs:
   build_internal_packages:
     runs-on: ubuntu-24.04
+    # The uploader app secrets are environment secrets restricted to the main branch.
+    # Only pushes to main upload packages, so pull requests run without the environment.
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'apt-repo-uploader' || '' }}
+
     steps:
       - name: Generate Token
         id: generate-token
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ secrets.SFG_APT_REPO_UPLOADER_APP_CLIENT_ID }}
@@ -39,7 +44,8 @@ jobs:
       # target branch.
       - name: Build and Upload Internal Packages
         env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          # Pull requests only read the releases, so they fall back to the default token.
+          GH_TOKEN: ${{ steps.generate-token.outputs.token || github.token }}
           BRANCH: ${{ github.base_ref || github.ref_name }}
           DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           DIFF_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
