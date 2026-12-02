@@ -3,7 +3,8 @@
 
 The unit tests use a fake of the GitHub releases; this script checks the same rules against
 GitHub itself. It uses the library directly, because the CLIs are fixed to the production
-repository and the uploader app. It is not run by CI or by unittest discovery.
+repository and the uploader app. It is not run by CI: unittest discovery imports this module
+but finds no test cases in it, so it only runs when executed directly.
 
 Every run uses its own tag prefix "e2e-<timestamp>-", so runs never interfere with each other.
 The releases are left in place for inspection; delete them by hand when no longer needed.
@@ -12,7 +13,7 @@ Run it against a temporary repository created only for this test, e.g.
 sfg-autonomous-systems/release-asset-name-test; it needs no content and can be deleted afterwards.
 Requires dpkg-deb and the GitHub CLI with a token that can write releases of the test
 repository, e.g. in an ubuntu:24.04 container:
-    GH_TOKEN=... python3 tests/e2e_release_storage.py \\
+    GH_TOKEN=... python3 tests/test_e2e_release_storage.py \\
         --repository sfg-autonomous-systems/release-asset-name-test
 
 Assets are uploaded with that token, so its login is the trusted uploader. It is read from the
