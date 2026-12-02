@@ -10,9 +10,9 @@ inputs:
     required: true
   distribution:
     description: >-
-      The target Ubuntu distribution (e.g. jammy, noble), or "all" for packages
-      that are installable on every distribution. "all" stores the packages
-      once and publishes them into every distribution.
+      The target Ubuntu distribution (e.g. jammy, noble), or "shared" for
+      packages that are installable on every distribution. "shared" stores the
+      packages once and publishes them into every distribution.
     required: true
   path:
     description: >-

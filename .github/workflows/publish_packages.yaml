@@ -42,7 +42,7 @@ jobs:
       - name: Create Static Files Directory
         run: rm -rf "github-pages" && mkdir -p "github-pages"
 
-      # Recreate packages/<distribution>/ from the releases. Common packages are added to every distribution.
+      # Recreate packages/<distribution>/ from the releases. Shared packages are added to every distribution.
       # The branch selects the releases: "main" uses the production releases, others the test ones.
       - name: Download Packages
         env:
