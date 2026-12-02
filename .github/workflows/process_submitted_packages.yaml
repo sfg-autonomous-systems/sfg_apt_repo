@@ -54,8 +54,10 @@ jobs:
             echo "Error: Invalid run_id. Must be a numeric workflow run ID."
             valid=false
           fi
-          if [[ ! "${DISTRIBUTION}" =~ ^(jammy|noble)$ ]]; then
-            echo "Error: Invalid distribution. Supported distributions: jammy, noble."
+          # "all" stores the packages in the common release. Add a new distribution here, to the
+          # tag ruleset and to the README before submitting its first package.
+          if [[ ! "${DISTRIBUTION}" =~ ^(all|jammy|noble)$ ]]; then
+            echo "Error: Invalid distribution. Supported distributions: all, jammy, noble."
             valid=false
           fi
           if [[ ! "${ARTIFACT_NAME}" =~ ^[A-Za-z0-9._-]+$ ]]; then
