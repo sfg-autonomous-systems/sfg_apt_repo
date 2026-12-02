@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import package_storage
 from debian_package import sha256
 from package_storage import (
-    COMMON_RELEASE_NAME,
+    SHARED_RELEASE_NAME,
     TRUSTED_UPLOADER,
     GitHubReleaseAsset,
     PackageStatus,
@@ -30,9 +30,9 @@ from package_storage import (
     ReleaseError,
     download_packages,
     github_release_asset_name,
-    release_name_of_distribution,
     tag_prefix_of_branch,
     upload_packages,
+    validate_release_name,
 )
 
 
@@ -124,11 +124,11 @@ class PackageStorageTest(unittest.TestCase):
         )
         self.assertEqual(self.store.release("jammy").tag, "test-jammy")
 
-    def test_distributions_exclude_common_and_other_prefixes(self) -> None:
+    def test_distributions_exclude_shared_and_other_prefixes(self) -> None:
         for tag in (
-            "common",
+            "shared",
             "jammy",
-            "test-common",
+            "test-shared",
             "test-jammy",
             "test-noble",
             "v1.0",
@@ -180,18 +180,18 @@ class PackageStorageTest(unittest.TestCase):
         with self.assertRaises(ReleaseError):
             upload_packages(self.store, "jammy", [self.build("demo", "1.0.0")])
 
-    def test_package_in_common_cannot_be_added_to_distribution(self) -> None:
+    def test_package_in_shared_cannot_be_added_to_distribution(self) -> None:
         self.api.create_release("test-jammy")
         package = self.build("demo", "1.0.0")
-        upload_packages(self.store, COMMON_RELEASE_NAME, [package])
+        upload_packages(self.store, SHARED_RELEASE_NAME, [package])
         with self.assertRaises(ReleaseError):
             upload_packages(self.store, "jammy", [package])
 
-    def test_package_in_distribution_cannot_be_added_to_common(self) -> None:
+    def test_package_in_distribution_cannot_be_added_to_shared(self) -> None:
         package = self.build("demo", "1.0.0")
         upload_packages(self.store, "noble", [package])
         with self.assertRaises(ReleaseError):
-            upload_packages(self.store, COMMON_RELEASE_NAME, [package])
+            upload_packages(self.store, SHARED_RELEASE_NAME, [package])
 
     def test_one_invalid_package_blocks_the_whole_upload(self) -> None:
         broken = self.directory / "broken.deb"
@@ -221,18 +221,18 @@ class PackageStorageTest(unittest.TestCase):
         with self.assertRaises(ReleaseError):
             upload_packages(self.store, "Jammy-1", [self.build("demo", "1.0.0")])
 
-    def test_release_name_of_distribution(self) -> None:
-        self.assertEqual(release_name_of_distribution("all"), COMMON_RELEASE_NAME)
-        self.assertEqual(release_name_of_distribution("jammy"), "jammy")
-        for invalid in ("common", "Jammy", "jammy-1", ""):
+    def test_release_names(self) -> None:
+        for valid in (SHARED_RELEASE_NAME, "jammy"):
+            validate_release_name(valid)
+        for invalid in ("Jammy", "jammy-1", ""):
             with self.assertRaises(ReleaseError):
-                release_name_of_distribution(invalid)
+                validate_release_name(invalid)
 
-    def test_download_restores_canonical_names_and_adds_common_packages(self) -> None:
+    def test_download_restores_canonical_names_and_adds_shared_packages(self) -> None:
         upload_packages(self.store, "jammy", [self.build("demo", "1.0.0~jammy1")])
         upload_packages(self.store, "noble", [self.build("demo", "1.0.0~noble1")])
-        common = self.build("shared", "2.0.0")
-        upload_packages(self.store, COMMON_RELEASE_NAME, [common])
+        shared = self.build("shared", "2.0.0")
+        upload_packages(self.store, SHARED_RELEASE_NAME, [shared])
 
         packages_directory = self.directory / "packages"
         download_packages(self.store, packages_directory)
@@ -251,7 +251,7 @@ class PackageStorageTest(unittest.TestCase):
         )
         self.assertEqual(
             sha256(packages_directory / "noble" / "shared_2.0.0_all.deb"),
-            sha256(common),
+            sha256(shared),
         )
 
     def test_download_detects_corrupted_asset(self) -> None:

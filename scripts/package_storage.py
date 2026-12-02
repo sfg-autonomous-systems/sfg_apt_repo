@@ -2,7 +2,7 @@
 
 Packages are stored in one release per release name:
 
-    common          Packages installable on every distribution, published into all of them.
+    shared          Packages installable on every distribution, published into all of them.
     <distribution>  Packages for one Ubuntu distribution, e.g. jammy or noble.
 
 Each release is a PackageRelease; all releases with the same tag prefix form a PackageStore. A
@@ -34,8 +34,7 @@ from pathlib import Path
 
 from debian_package import InvalidPackageError, canonical_name, sha256
 
-COMMON_RELEASE_NAME = "common"
-ALL_DISTRIBUTIONS = "all"
+SHARED_RELEASE_NAME = "shared"
 TEST_TAG_PREFIX = "test-"
 PRODUCTION_BRANCH = "main"
 REPOSITORY = "sfg-autonomous-systems/sfg_apt_repo"
@@ -284,7 +283,7 @@ def tag_prefix_of_branch(branch: str) -> str:
 class PackageRelease:
     """One GitHub release holding packages for one Ubuntu version, e.g. "jammy".
 
-    The release "common" is the exception: it holds packages for all Ubuntu versions.
+    The release "shared" is the exception: it holds packages for all Ubuntu versions.
 
     Its asset list is read once and cached until the release is changed through this object.
     """
@@ -350,7 +349,7 @@ class PackageRelease:
     def ensure_exists(self) -> None:
         """Create this release on GitHub if it does not exist yet, so assets can be added.
 
-        Creates only the one release this object stands for, e.g. "jammy", "common" or on test
+        Creates only the one release this object stands for, e.g. "jammy", "shared" or on test
         branches "test-jammy". A release is created on the first upload of a package to it.
         """
         if self.store.api.release_id(self.tag) is None:
@@ -411,7 +410,7 @@ class PackageRelease:
 class PackageStore:
     """All package releases of either the production or the test setup.
 
-    Production (branch main): the releases "common", "jammy", "noble", ...
+    Production (branch main): the releases "shared", "jammy", "noble", ...
     Test (every other branch): the same releases with "test-" in front, e.g. "test-jammy". The
     tag prefix ("" or "test-") is the only difference, so test runs never touch production.
 
@@ -435,43 +434,29 @@ class PackageStore:
         return cls(GitHubReleaseClient(REPOSITORY), tag_prefix_of_branch(branch))
 
     def release(self, name: str) -> PackageRelease:
-        """Return the release with a name, e.g. "jammy" or "common". It may not exist yet."""
+        """Return the release with a name, e.g. "jammy" or "shared". It may not exist yet."""
         validate_release_name(name)
         if name not in self._releases:
             self._releases[name] = PackageRelease(self, name)
         return self._releases[name]
 
     def distributions(self) -> list[str]:
-        """Return the names of all distribution releases, i.e. every release except "common"."""
+        """Return the names of all distribution releases, i.e. every release except "shared"."""
         pattern = re.compile(rf"^{re.escape(self.tag_prefix)}([a-z]+)$")
         names = [
             match.group(1)
             for match in map(pattern.match, self.api.release_tags())
             if match
         ]
-        return sorted(name for name in names if name != COMMON_RELEASE_NAME)
+        return sorted(name for name in names if name != SHARED_RELEASE_NAME)
 
 
 def validate_release_name(release_name: str) -> None:
     if not RELEASE_NAME_PATTERN.match(release_name):
         raise ReleaseError(
             f"Invalid release name '{release_name}'. Use a lowercase distribution codename or "
-            f"'{COMMON_RELEASE_NAME}'."
+            f"'{SHARED_RELEASE_NAME}'."
         )
-
-
-def release_name_of_distribution(distribution: str) -> str:
-    """Map a submitted distribution to its release name: "all" means the common release."""
-    if distribution == ALL_DISTRIBUTIONS:
-        return COMMON_RELEASE_NAME
-    if distribution == COMMON_RELEASE_NAME or not RELEASE_NAME_PATTERN.match(
-        distribution
-    ):
-        raise ReleaseError(
-            f"Invalid distribution '{distribution}'. Use a lowercase Ubuntu codename (e.g. jammy) "
-            f"or '{ALL_DISTRIBUTIONS}'."
-        )
-    return distribution
 
 
 def upload_packages(
@@ -485,18 +470,18 @@ def upload_packages(
       - An asset with the same label and SHA-256 is skipped, so workflow retries succeed.
       - An asset with the same label but different content fails: the version must be bumped.
       - A different package with the same asset name after GitHub sanitization fails.
-      - The same package must not be stored both in the common release and in a distribution
+      - The same package must not be stored both in the shared release and in a distribution
         release, because both are published into the same distribution.
     """
     release = store.release(release_name)
     if not filepaths:
         raise ReleaseError(f"No packages to upload to '{release.tag}'.")
 
-    # Packages of the common release are published into every distribution and vice versa.
-    if release_name == COMMON_RELEASE_NAME:
+    # Packages of the shared release are published into every distribution and vice versa.
+    if release_name == SHARED_RELEASE_NAME:
         other_releases = [store.release(name) for name in store.distributions()]
     else:
-        other_releases = [store.release(COMMON_RELEASE_NAME)]
+        other_releases = [store.release(SHARED_RELEASE_NAME)]
 
     errors: list[str] = []
     seen: dict[str, Path] = {}
@@ -534,7 +519,7 @@ def upload_packages(
         if overlapping_tags:
             errors.append(
                 f"'{filename}' already exists in {', '.join(map(repr, overlapping_tags))}. A "
-                f"package must be stored either in '{store.release(COMMON_RELEASE_NAME).tag}' or "
+                f"package must be stored either in '{store.release(SHARED_RELEASE_NAME).tag}' or "
                 "in distribution releases, not both."
             )
             continue
@@ -587,7 +572,7 @@ def upload_packages(
 def download_packages(store: PackageStore, packages_directory: Path) -> None:
     """Recreate packages/<distribution>/ from the releases of the store.
 
-    The common packages are hard-linked into every distribution directory.
+    The shared packages are hard-linked into every distribution directory.
     """
     distributions = store.distributions()
     if not distributions:
@@ -597,21 +582,21 @@ def download_packages(store: PackageStore, packages_directory: Path) -> None:
 
     if packages_directory.exists():
         shutil.rmtree(packages_directory)
-    common = store.release(COMMON_RELEASE_NAME)
-    with tempfile.TemporaryDirectory(dir=packages_directory.parent) as common_directory:
-        common_filepaths = common.download(Path(common_directory))
+    shared = store.release(SHARED_RELEASE_NAME)
+    with tempfile.TemporaryDirectory(dir=packages_directory.parent) as shared_directory:
+        shared_filepaths = shared.download(Path(shared_directory))
         for distribution in distributions:
             release = store.release(distribution)
             distribution_directory = packages_directory / distribution
             release.download(distribution_directory)
-            for common_filepath in common_filepaths:
-                target_filepath = distribution_directory / common_filepath.name
+            for shared_filepath in shared_filepaths:
+                target_filepath = distribution_directory / shared_filepath.name
                 if target_filepath.exists():
                     raise ReleaseError(
-                        f"'{common_filepath.name}' exists in both '{common.tag}' and "
+                        f"'{shared_filepath.name}' exists in both '{shared.tag}' and "
                         f"'{release.tag}'."
                     )
-                os.link(common_filepath, target_filepath)
+                os.link(shared_filepath, target_filepath)
             print(
-                f"Added {len(common_filepaths)} common package(s) to '{distribution_directory}'."
+                f"Added {len(shared_filepaths)} shared package(s) to '{distribution_directory}'."
             )

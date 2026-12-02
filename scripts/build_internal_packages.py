@@ -3,7 +3,7 @@
 
 Internal packages are owned by this repository, e.g. sfg-rosdep-index. Each src/<package>/
 directory is a raw dpkg-deb tree with a DEBIAN/control file. Every package is built once and
-belongs to the common release, which is published into every distribution.
+belongs to the shared release, which is published into every distribution.
 
 A package is only built if its canonical filename is missing from its release, see
 scripts/package_storage.py. Built packages are written to build/<release name>/. With --upload,
@@ -31,7 +31,7 @@ from debian_package import (
     read_control_file,
 )
 from package_storage import (
-    COMMON_RELEASE_NAME,
+    SHARED_RELEASE_NAME,
     PackageStore,
     ReleaseError,
     upload_packages,
@@ -70,7 +70,7 @@ def build_packages(
         path for path in SOURCE_DIRECTORY.iterdir() if path.is_dir()
     ):
         control = read_control_file(source_directory / "DEBIAN" / "control")
-        release = store.release(COMMON_RELEASE_NAME)
+        release = store.release(SHARED_RELEASE_NAME)
         filename = package_filename(
             control["Package"], control["Version"], control["Architecture"]
         )
