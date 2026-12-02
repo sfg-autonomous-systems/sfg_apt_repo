@@ -4,7 +4,7 @@
 See scripts/package_storage.py for how packages are stored and validated.
 
 Usage:
-    release_assets.py --branch <branch> upload <distribution|all> <package.deb>...
+    release_assets.py --branch <branch> upload <distribution|shared> <package.deb>...
     release_assets.py --branch <branch> download <packages directory>
     release_assets.py --branch <branch> list-distributions
 
@@ -22,7 +22,6 @@ from package_storage import (
     PackageStore,
     ReleaseError,
     download_packages,
-    release_name_of_distribution,
     upload_packages,
 )
 
@@ -41,10 +40,11 @@ def main() -> None:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     upload_parser = subparsers.add_parser(
-        "upload", help="Upload packages to a distribution or to all."
+        "upload", help="Upload packages to a release."
     )
     upload_parser.add_argument(
-        "distribution", help="Ubuntu codename, or 'all' for the common release."
+        "release_name",
+        help="Ubuntu codename, or 'shared' for packages installable on every distribution.",
     )
     upload_parser.add_argument("packages", nargs="+", type=Path)
     download_parser = subparsers.add_parser(
@@ -59,8 +59,7 @@ def main() -> None:
     try:
         store = PackageStore.for_branch(arguments.branch)
         if arguments.command == "upload":
-            release_name = release_name_of_distribution(arguments.distribution)
-            upload_packages(store, release_name, arguments.packages)
+            upload_packages(store, arguments.release_name, arguments.packages)
         elif arguments.command == "download":
             download_packages(store, arguments.packages_directory)
         elif arguments.command == "list-distributions":

@@ -87,7 +87,7 @@ jobs:
 | --------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `submitter_app_client_id`   | yes                                      | Client ID of the submitter GitHub App.                                                                     |
 | `submitter_app_private_key` | yes                                      | Private key of the submitter GitHub App.                                                                   |
-| `distribution`              | yes                                      | Target Ubuntu distribution, or `all` to store packages once for every distribution.                        |
+| `distribution`              | yes                                      | Target Ubuntu distribution, or `shared` to store packages once for every distribution.                     |
 | `path`                      | exactly one of `path` or `artifact_name` | Path to the packages to upload. The action uploads them as an artifact.                                    |
 | `artifact_name`             | exactly one of `path` or `artifact_name` | Name of an artifact the current run already uploaded. Skips the upload and submits that artifact directly. |
 
@@ -101,15 +101,15 @@ Packages are not stored in git. They are stored as assets of these GitHub releas
 
 | Release             | Contents                                                         | Published into         |
 | ------------------- | ---------------------------------------------------------------- | ---------------------- |
-| `common`            | Packages that are installable on every distribution, stored once | every distribution     |
+| `shared`            | Packages that are installable on every distribution, stored once | every distribution     |
 | `jammy`, `noble`, … | Packages built for one Ubuntu distribution                       | that distribution only |
 
-The [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow downloads all releases and rebuilds the APT repository on GitHub Pages from them. To add a new distribution, add it to the allowed distributions in [Process Submitted Package(s)](.github/workflows/process_submitted_packages.yaml) and to the tag ruleset, see [Protect the Package Releases](#protect-the-package-releases). Its first submitted package then creates its release, and it also gets every package of the `common` release.
+The [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow downloads all releases and rebuilds the APT repository on GitHub Pages from them. To add a new distribution, add it to the allowed distributions in [Process Submitted Package(s)](.github/workflows/process_submitted_packages.yaml) and to the tag ruleset, see [Protect the Package Releases](#protect-the-package-releases). Its first submitted package then creates its release, and it also gets every package of the `shared` release.
 
 Every upload is checked before anything is uploaded, see [scripts/package_storage.py](scripts/package_storage.py):
 
 - A package version can only be uploaded once. Submitting identical content again, e.g. by re-running the processing workflow, is skipped. A rebuilt package is never identical, so different content under an existing version fails, increment the `Version` instead.
-- A package must be stored either in `common` or in distribution releases, never both.
+- A package must be stored either in `shared` or in distribution releases, never both.
 - Only assets uploaded by the `sfg-apt-repo-uploader` app are trusted. An asset uploaded by anyone else, e.g. by hand, blocks uploads of the same package and makes the publish workflow fail until it is deleted.
 - GitHub replaces `~` and `:` in asset names with `.`. Each asset's label therefore holds the exact filename `<Package>_<Version>_<Architecture>.deb`. Two versions that only differ in these characters, e.g. `1.0.0~jammy1` and `1.0.0.jammy1`, can't both be stored.
 
@@ -119,7 +119,7 @@ Runs on branches other than `main` use separate releases with the `test-` prefix
 
 Internal packages are owned by this repository, such as `sfg-rosdep-index`. They are defined in `src/<package>/` as a raw `dpkg-deb` tree with a `DEBIAN/control` file. The [Build Internal Packages](.github/workflows/build_internal_packages.yaml) workflow runs [scripts/build_internal_packages.py](scripts/build_internal_packages.py) and uploads every package version that is missing from its release. To release a change, bump `Version` in the package's `DEBIAN/control` file.
 
-Each package is built once and stored in the `common` release, so it is published into every distribution.
+Each package is built once and stored in the `shared` release, so it is published into every distribution.
 
 ## For Admins: Setup Instructions
 
@@ -190,7 +190,7 @@ GitHub has no per-release permissions: everyone with write access to this reposi
 1. Navigate to this repository's **Settings** > **Rules** > **Rulesets** and click **New ruleset** > **New tag ruleset**.
 2. Set **Ruleset name** to `Package Releases` and **Enforcement status** to **Active**.
 3. Under **Bypass list** click **Add bypass** and select the `sfg-apt-repo-uploader` app.
-4. Under **Target tags** add the patterns `common`, `jammy`, `noble` and `test-*`. Add every new distribution here as well, see [Package Storage](#package-storage).
+4. Under **Target tags** add the patterns `shared`, `jammy`, `noble` and `test-*`. Add every new distribution here as well, see [Package Storage](#package-storage).
 5. Enable **Restrict updates** and **Restrict deletions**, then click **Create**.
 
 Keep **Settings** > **General** > **Releases** > **Enable release immutability** disabled. The releases are updated with new assets over time.

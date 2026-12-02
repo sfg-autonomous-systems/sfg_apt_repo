@@ -34,8 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from debian_package import build_package, sha256
 from package_storage import (
-    COMMON_RELEASE_NAME,
     REPOSITORY,
+    SHARED_RELEASE_NAME,
     TRUSTED_UPLOADER,
     GitHubReleaseClient,
     PackageStore,
@@ -115,7 +115,7 @@ class EndToEndTest:
         extra = self.build("e2e-extra", "1.0.0", "a")
         dot = self.build("e2e-tilde", "1.0.0.jammy", "a")
         noble = self.build("e2e-noble", "1.0.0", "a")
-        common = self.build("e2e-common", "1.0.0", "a")
+        shared = self.build("e2e-shared", "1.0.0", "a")
         unlabeled = self.build("e2e-unlabeled", "1.0.0~noble", "a")
 
         upload_packages(self.store, "jammy", [tilde, demo])
@@ -164,21 +164,21 @@ class EndToEndTest:
         )
 
         upload_packages(self.store, "noble", [noble])
-        upload_packages(self.store, COMMON_RELEASE_NAME, [common])
+        upload_packages(self.store, SHARED_RELEASE_NAME, [shared])
         self.check(
-            "Packages are uploaded to the distribution and common releases",
+            "Packages are uploaded to the distribution and shared releases",
             self.labels("noble") == ["e2e-noble_1.0.0_all.deb"]
-            and self.labels(COMMON_RELEASE_NAME) == ["e2e-common_1.0.0_all.deb"],
+            and self.labels(SHARED_RELEASE_NAME) == ["e2e-shared_1.0.0_all.deb"],
         )
         self.expect_error(
-            "A common package must not also be stored in a distribution release",
+            "A shared package must not also be stored in a distribution release",
             "not both",
-            lambda: upload_packages(self.store, "noble", [common]),
+            lambda: upload_packages(self.store, "noble", [shared]),
         )
         self.expect_error(
-            "A distribution package must not also be stored in the common release",
+            "A distribution package must not also be stored in the shared release",
             "not both",
-            lambda: upload_packages(self.store, COMMON_RELEASE_NAME, [demo]),
+            lambda: upload_packages(self.store, SHARED_RELEASE_NAME, [demo]),
         )
 
         packages_directory = self.work_directory / "packages"
@@ -188,15 +188,15 @@ class EndToEndTest:
             for directory in packages_directory.iterdir()
         }
         self.check(
-            "Download restores canonical filenames and adds common packages everywhere",
+            "Download restores canonical filenames and adds shared packages everywhere",
             downloaded
             == {
                 "jammy": [
-                    "e2e-common_1.0.0_all.deb",
+                    "e2e-shared_1.0.0_all.deb",
                     "e2e-demo_1.0.0_all.deb",
                     "e2e-tilde_1.0.0~jammy_all.deb",
                 ],
-                "noble": ["e2e-common_1.0.0_all.deb", "e2e-noble_1.0.0_all.deb"],
+                "noble": ["e2e-shared_1.0.0_all.deb", "e2e-noble_1.0.0_all.deb"],
             },
             str(downloaded),
         )
@@ -205,11 +205,11 @@ class EndToEndTest:
             sha256(packages_directory / "jammy" / "e2e-tilde_1.0.0~jammy_all.deb")
             == sha256(tilde),
         )
-        jammy_common = packages_directory / "jammy" / "e2e-common_1.0.0_all.deb"
-        noble_common = packages_directory / "noble" / "e2e-common_1.0.0_all.deb"
+        jammy_shared = packages_directory / "jammy" / "e2e-shared_1.0.0_all.deb"
+        noble_shared = packages_directory / "noble" / "e2e-shared_1.0.0_all.deb"
         self.check(
-            "Common packages are hard links, not copies",
-            jammy_common.stat().st_ino == noble_common.stat().st_ino,
+            "Shared packages are hard links, not copies",
+            jammy_shared.stat().st_ino == noble_shared.stat().st_ino,
         )
 
         # The same releases, seen by a store that only trusts the uploader app, as in CI.

@@ -54,10 +54,10 @@ jobs:
             echo "Error: Invalid run_id. Must be a numeric workflow run ID."
             valid=false
           fi
-          # "all" stores the packages in the common release. Add a new distribution here, to the
+          # "shared" stores the packages in the shared release. Add a new distribution here, to the
           # tag ruleset and to the README before submitting its first package.
-          if [[ ! "${DISTRIBUTION}" =~ ^(all|jammy|noble)$ ]]; then
-            echo "Error: Invalid distribution. Supported distributions: all, jammy, noble."
+          if [[ ! "${DISTRIBUTION}" =~ ^(shared|jammy|noble)$ ]]; then
+            echo "Error: Invalid distribution. Supported distributions: shared, jammy, noble."
             valid=false
           fi
           if [[ ! "${ARTIFACT_NAME}" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -128,7 +128,7 @@ jobs:
           sparse-checkout: scripts
           path: sfg_apt_repo
 
-      # 'all' stores the packages once in the common release, which is published into every distribution.
+      # 'shared' stores the packages once in the shared release, which is published into every distribution.
       - name: Upload Packages to Release
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
