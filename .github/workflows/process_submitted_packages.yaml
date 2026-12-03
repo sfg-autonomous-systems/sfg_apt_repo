@@ -150,6 +150,6 @@ jobs:
             exit 1
           fi
 
-          python3 "sfg_apt_repo/scripts/release_assets.py" --repository "${REPOSITORY}" --branch "${BRANCH}" \
+          "sfg_apt_repo/scripts/release_assets.py" --repository "${REPOSITORY}" --branch "${BRANCH}" \
             --production-branch "${PRODUCTION_BRANCH}" --trusted-uploader "${TRUSTED_UPLOADER}" \
             upload "${DISTRIBUTION}" "${packages[@]}"
