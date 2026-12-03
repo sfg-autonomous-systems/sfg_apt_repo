@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Upload Debian packages to the package releases, or download them for publishing.
 
-See scripts/package_storage.py for how packages are stored and validated.
+See "scripts/package_storage.py" for how packages are stored and validated.
 
 Usage:
     release_assets.py <repository options> upload <distribution|shared> <package.deb>...
@@ -34,6 +34,7 @@ def main() -> None:
     # Keep log lines in order when stdout is a pipe, as in GitHub Actions.
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(line_buffering=True)
+
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

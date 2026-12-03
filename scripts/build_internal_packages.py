@@ -12,7 +12,7 @@ they are uploaded to their releases afterwards.
 Usage:
     build_internal_packages.py <repository options> [--upload] [--diff-base <commit> --diff-head <commit>]
 
-The repository options select the releases, see scripts/release_assets.py. The optional commit
+The repository options select the releases, see "scripts/release_assets.py". The optional commit
 range is used to warn when a package source changed without a version bump. The GitHub CLI reads
 its token from GH_TOKEN.
 """
