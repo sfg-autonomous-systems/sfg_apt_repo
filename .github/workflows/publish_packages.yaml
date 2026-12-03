@@ -157,7 +157,7 @@ jobs:
             cp -r "${HOME}/.aptly/public/." "github-pages/"
           fi
 
-          # The public signing key for the manual setup.
+          # Publish the public signing key for transparency, e.g. to compare it with the keyring of sfg-apt-source.
           gpg --armor --export "${{ secrets.GPG_KEY_ID }}" >"github-pages/sfg-apt-repo-public.asc"
           echo "GPG public key published to 'github-pages/sfg-apt-repo-public.asc'."
 
