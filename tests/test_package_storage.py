@@ -89,9 +89,6 @@ class FakeGitHubReleaseClient(ReleaseApi):
             (directory / name).write_bytes(content)
 
 
-@unittest.skipUnless(
-    shutil.which("dpkg-deb"), "dpkg-deb is required to build test packages"
-)
 class PackageStorageTest(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = Path(tempfile.mkdtemp())
