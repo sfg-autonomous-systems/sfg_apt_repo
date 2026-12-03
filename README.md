@@ -233,7 +233,7 @@ This section is only relevant when changing the workflows or scripts of this rep
 
 ### Tests
 
-The scripts in [scripts/](scripts/) are tested with `python3 -m unittest discover -s tests` (requires `dpkg-deb`, e.g. on Ubuntu). The [Test Scripts](.github/workflows/test_scripts.yaml) workflow runs them for pull requests and pushes to `main` that change `scripts/` or `tests/`.
+The scripts in [scripts/](scripts/) are tested with `python3 -m unittest discover -s tests` (requires `dpkg-deb`, e.g. on Ubuntu). The [Run Tests](.github/workflows/run_tests.yaml) workflow runs them for pull requests and pushes to `main` that change `scripts/` or `tests/`.
 
 [tests/test_e2e_release_storage.py](tests/test_e2e_release_storage.py) is a manual end-to-end test against real GitHub releases. It is not run by CI and refuses to run against this repository. To run it:
 
