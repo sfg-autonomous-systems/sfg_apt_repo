@@ -1,4 +1,4 @@
-name: Test Scripts
+name: Run Tests
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  test_scripts:
+  run_tests:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Repository
