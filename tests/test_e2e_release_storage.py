@@ -2,9 +2,9 @@
 """Manual end-to-end test of scripts/package_storage.py against real GitHub releases.
 
 The unit tests use a fake of the GitHub releases; this script checks the same rules against
-GitHub itself. It uses the library directly, because the CLIs are fixed to the production
-repository and the uploader app. It is not run by CI: unittest discovery imports this module
-but finds no test cases in it, so it only runs when executed directly.
+GitHub itself. It uses the library directly, because it needs its own tag prefix per run. It is
+not run by CI: unittest discovery imports this module but finds no test cases in it, so it only
+runs when executed directly.
 
 Every run uses its own tag prefix "e2e-<timestamp>-", so runs never interfere with each other.
 The releases are left in place for inspection; delete them by hand when no longer needed.
@@ -34,15 +34,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from debian_package import build_package, sha256
 from package_storage import (
-    REPOSITORY,
     SHARED_RELEASE_NAME,
-    TRUSTED_UPLOADER,
     GitHubReleaseClient,
     PackageStore,
     ReleaseError,
     download_packages,
     upload_packages,
 )
+
+PRODUCTION_REPOSITORY = "sfg-autonomous-systems/sfg_apt_repo"
+# The uploader app of CI. Any login other than the token's user works for the trust checks.
+APP_UPLOADER = "sfg-apt-repo-uploader[bot]"
 
 
 class EndToEndTest:
@@ -213,7 +215,7 @@ class EndToEndTest:
         )
 
         # The same releases, seen by a store that only trusts the uploader app, as in CI.
-        app_store = PackageStore(self.api, self.tag_prefix, TRUSTED_UPLOADER)
+        app_store = PackageStore(self.api, self.tag_prefix, APP_UPLOADER)
         self.expect_error(
             "Uploading over an asset of another uploader fails",
             "not by CI",
@@ -269,9 +271,9 @@ def main() -> None:
         help="login of the token's user (default: read from the token)",
     )
     arguments = parser.parse_args()
-    if arguments.repository == REPOSITORY:
+    if arguments.repository == PRODUCTION_REPOSITORY:
         parser.error(
-            f"Refusing to run against the production repository '{REPOSITORY}'."
+            f"Refusing to run against the production repository '{PRODUCTION_REPOSITORY}'."
         )
     if not os.environ.get("GH_TOKEN"):
         print("Warning: GH_TOKEN is not set; the GitHub CLI uses its stored login.")

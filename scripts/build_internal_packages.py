@@ -10,11 +10,11 @@ A package is only built if its canonical filename is missing from its release, s
 they are uploaded to their releases afterwards.
 
 Usage:
-    build_internal_packages.py --branch <branch> [--upload] [--diff-base <commit> --diff-head <commit>]
+    build_internal_packages.py <repository options> [--upload] [--diff-base <commit> --diff-head <commit>]
 
---branch is the branch of this repository: "main" uses the production releases, every other
-branch the test releases. The optional commit range is used to warn when a package source changed
-without a version bump. The GitHub CLI reads its token from GH_TOKEN.
+The repository options select the releases, see scripts/release_assets.py. The optional commit
+range is used to warn when a package source changed without a version bump. The GitHub CLI reads
+its token from GH_TOKEN.
 """
 
 import argparse
@@ -34,6 +34,7 @@ from package_storage import (
     SHARED_RELEASE_NAME,
     PackageStore,
     ReleaseError,
+    add_repository_arguments,
     upload_packages,
 )
 
@@ -106,11 +107,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument(
-        "--branch",
-        required=True,
-        help="branch of this repository: 'main' uses the production releases, others the test releases",
-    )
+    add_repository_arguments(parser)
     parser.add_argument(
         "--upload",
         action="store_true",
@@ -125,7 +122,7 @@ def main() -> None:
     arguments = parser.parse_args()
 
     try:
-        store = PackageStore.for_branch(arguments.branch)
+        store = PackageStore.from_arguments(arguments)
         built = build_packages(store, arguments.diff_base, arguments.diff_head)
         if arguments.upload:
             for release_name, filepaths in built.items():

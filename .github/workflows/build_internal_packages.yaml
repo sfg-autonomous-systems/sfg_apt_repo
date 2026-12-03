@@ -17,17 +17,22 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Only release assets uploaded by this login are trusted. GitHub shows uploads made with a GitHub
+  # App's token as "<app slug>[bot]".
+  TRUSTED_UPLOADER: sfg-apt-repo-uploader[bot]
+
 jobs:
   build_internal_packages:
     runs-on: ubuntu-24.04
-    # The uploader app secrets are environment secrets restricted to the main branch.
-    # Only pushes to main upload packages, so pull requests run without the environment.
-    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'apt-repo-uploader' || '' }}
+    # The uploader app secrets are environment secrets restricted to the default branch.
+    # Only pushes to the default branch upload packages, so pull requests run without the environment.
+    environment: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && 'apt-repo-uploader' || '' }}
 
     steps:
       - name: Generate Token
         id: generate-token
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ secrets.SFG_APT_REPO_UPLOADER_APP_CLIENT_ID }}
@@ -47,10 +52,16 @@ jobs:
           # Pull requests only read the releases, so they fall back to the default token.
           GH_TOKEN: ${{ steps.generate-token.outputs.token || github.token }}
           BRANCH: ${{ github.base_ref || github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+          PRODUCTION_BRANCH: ${{ github.event.repository.default_branch }}
           DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           DIFF_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          arguments=(--branch "${BRANCH}" --diff-base "${DIFF_BASE}" --diff-head "${DIFF_HEAD}")
+          arguments=(
+            --repository "${REPOSITORY}" --branch "${BRANCH}"
+            --production-branch "${PRODUCTION_BRANCH}" --trusted-uploader "${TRUSTED_UPLOADER}"
+            --diff-base "${DIFF_BASE}" --diff-head "${DIFF_HEAD}"
+          )
           if [ "${{ github.event_name }}" = "push" ]; then
             arguments+=(--upload)
           fi

@@ -20,6 +20,11 @@ permissions:
   id-token: write
   pages: write
 
+env:
+  # Only release assets uploaded by this login are trusted. GitHub shows uploads made with a GitHub
+  # App's token as "<app slug>[bot]".
+  TRUSTED_UPLOADER: sfg-apt-repo-uploader[bot]
+
 jobs:
   deploy:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
@@ -43,12 +48,17 @@ jobs:
         run: rm -rf "github-pages" && mkdir -p "github-pages"
 
       # Recreate packages/<distribution>/ from the releases. Shared packages are added to every distribution.
-      # The branch selects the releases: "main" uses the production releases, others the test ones.
+      # The branch selects the releases: the default branch uses the production releases, others the test ones.
       - name: Download Packages
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
-        run: python3 "scripts/release_assets.py" --branch "${BRANCH}" download "packages"
+          REPOSITORY: ${{ github.repository }}
+          PRODUCTION_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 "scripts/release_assets.py" --repository "${REPOSITORY}" --branch "${BRANCH}" \
+            --production-branch "${PRODUCTION_BRANCH}" --trusted-uploader "${TRUSTED_UPLOADER}" \
+            download "packages"
 
       # Discover ROS Debian packages and generate the rosdep rules and source index files.
       - name: Rebuild Rosdep Rules
@@ -102,11 +112,11 @@ jobs:
           path: "github-pages"
 
       - name: Deploy to GitHub Pages
-        if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main')
+        if: (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == github.event.repository.default_branch)
         uses: actions/deploy-pages@v5
 
       - name: Extract ROS Distros for Testing
-        if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main')
+        if: (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == github.event.repository.default_branch)
         id: extract-ros-distros
         run: |
           # Build the JSON matrix consumed by the check_apt_repo job.
