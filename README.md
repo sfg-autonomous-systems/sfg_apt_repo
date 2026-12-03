@@ -99,7 +99,7 @@ The `.deb` files must be at the **root** of the artifact, with no subdirectories
 
 This repository relies on a two-app architecture. This ensures worker repositories can request a package upload, but only the central repository has the cryptographic authority to download, verify, and commit the packages.
 
-### Set Up the Submitter App `sfg-apt-repo-submitter`
+### Set Up the App `sfg-apt-repo-submitter`
 
 1. Navigate to the organization's **Settings** > **Developer settings** > **GitHub Apps**.
 2. Click **New GitHub App** and configure the following properties:
@@ -131,7 +131,7 @@ Do this when a repository starts publishing packages, and undo it when it stops.
 4. Click **Save changes**. You don't need to enter a new value.
 5. Repeat this for `SFG_APT_REPO_SUBMITTER_APP_PRIVATE_KEY`.
 
-### Set Up the Uploader App `sfg-apt-repo-uploader`
+### Set Up the App `sfg-apt-repo-uploader`
 
 1. Navigate to the organization's **Settings** > **Developer settings** > **GitHub Apps**.
 2. Click **New GitHub App** and configure the following properties:
@@ -155,7 +155,7 @@ Do this when a repository starts publishing packages, and undo it when it stops.
     | `SFG_APT_REPO_UPLOADER_APP_PRIVATE_KEY` | Paste the **entire** contents of the downloaded `.pem` file. |
 10. Delete the downloaded `.pem` file.
 
-### Allow the Uploader App to Commit to Protected Branches
+### Allow the App `sfg-apt-repo-uploader` to Commit to Protected Branches
 
 As outlined in our [access and security policy](https://github.com/sfg-autonomous-systems/sfg_admin/blob/main/docs/access_and_security_policy.md), certain branches cannot be pushed to directly. To allow the uploader app to push new packages, you must explicitly allow it to bypass this protection. Repeat the following steps for the rulesets **PR Requirement for Core Branches** and **PR Approval Requirement for Core Branches**:
 
