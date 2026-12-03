@@ -60,6 +60,63 @@ jobs:
             --production-branch "${PRODUCTION_BRANCH}" --trusted-uploader "${TRUSTED_UPLOADER}" \
             download "packages"
 
+      # Provide a stable URL to the latest sfg-apt-source package of each distribution for bootstrapping.
+      # Installed clients only trust the keys in the keyring of that package, so the signing key must be
+      # one of them.
+      - name: Verify and Publish Bootstrap Packages
+        env:
+          SIGNING_KEY_ID: ${{ secrets.GPG_KEY_ID }}
+        run: |
+          keyring_member="./usr/share/keyrings/sfg-apt-repo.gpg"
+          # Key IDs are suffixes of the fingerprint, so this matches a fingerprint, a long or a short ID.
+          signing_key_id=$(echo "${SIGNING_KEY_ID#0x}" | tr '[:lower:]' '[:upper:]')
+
+          # Every distribution directory, the shared packages are already linked into each of them.
+          for distribution_directory in "./packages/"*/; do
+            [ -d "${distribution_directory}" ] || continue
+            distribution=$(basename "${distribution_directory}")
+
+            # 1. Find the latest sfg-apt-source package. Compare Debian versions from the control files
+            #    instead of sorting filenames.
+            latest_package_filepath=""
+            latest_version=""
+            for package_filepath in "${distribution_directory}"sfg-apt-source_*.deb; do
+              [ -f "${package_filepath}" ] || continue
+              version=$(dpkg-deb --field "${package_filepath}" Version)
+              if [ -z "${latest_version}" ] || dpkg --compare-versions "${version}" gt "${latest_version}"; then
+                latest_package_filepath="${package_filepath}"
+                latest_version="${version}"
+              fi
+            done
+            if [ -z "${latest_package_filepath}" ]; then
+              echo "Error: Distribution '${distribution}' has no sfg-apt-source package."
+              exit 1
+            fi
+
+            # 2. Extract the keyring from the package's file system tarball.
+            package_filename=$(basename "${latest_package_filepath}")
+            keyring_filepath=$(mktemp)
+            if ! dpkg-deb --fsys-tarfile "${latest_package_filepath}" | tar -xO "${keyring_member}" >"${keyring_filepath}"; then
+              echo "Error: '${package_filename}' has no keyring '${keyring_member}'."
+              exit 1
+            fi
+
+            # 3. Check that the signing key's fingerprint (field 10 of the "fpr" lines) ends with the key ID.
+            if ! gpg --show-keys --with-colons "${keyring_filepath}" | awk -F: -v id="${signing_key_id}" '
+                $1 == "fpr" && length(id) >= 8 && substr($10, length($10) - length(id) + 1) == id { found = 1 }
+                END { exit !found }'; then
+              echo "Error: Signing key '${SIGNING_KEY_ID}' is not in the keyring of '${package_filename}'."
+              echo "Add it to 'src/sfg-apt-source/usr/share/keyrings/sfg-apt-repo.gpg' and bump the sfg-apt-source version."
+              exit 1
+            fi
+            rm "${keyring_filepath}"
+            echo "Signing key '${SIGNING_KEY_ID}' is in the keyring of '${package_filename}'."
+
+            # 4. Publish the package under the stable name used by the user setup and check_apt_repo.
+            cp "${latest_package_filepath}" "github-pages/sfg-apt-source_${distribution}.deb"
+            echo "Published '${package_filename}' as 'github-pages/sfg-apt-source_${distribution}.deb'."
+          done
+
       # Discover ROS Debian packages and generate the rosdep rules and source index files.
       - name: Rebuild Rosdep Rules
         run: scripts/rebuild_rosdep_rules.py
@@ -103,53 +160,6 @@ jobs:
           # The public signing key for the manual setup.
           gpg --armor --export "${{ secrets.GPG_KEY_ID }}" >"github-pages/sfg-apt-repo-public.asc"
           echo "GPG public key published to 'github-pages/sfg-apt-repo-public.asc'."
-
-      # Provide a stable URL to the latest sfg-apt-source package of each distribution for bootstrapping.
-      # Installed clients only trust the keys in the keyring of that package, so the signing key must be
-      # one of them. The package is checked rather than src/, because a keyring change without a version
-      # bump is never built.
-      - name: Verify and Publish Bootstrap Packages
-        env:
-          SIGNING_KEY_ID: ${{ secrets.GPG_KEY_ID }}
-        run: |
-          keyring_member="./usr/share/keyrings/sfg-apt-repo.gpg"
-          for distribution_directory in "./packages/"*/; do
-            [ -d "${distribution_directory}" ] || continue
-            distribution=$(basename "${distribution_directory}")
-
-            # Compare Debian versions from the control files instead of sorting filenames.
-            latest_package_filepath=""
-            latest_version=""
-            for package_filepath in "${distribution_directory}"sfg-apt-source_*.deb; do
-              [ -f "${package_filepath}" ] || continue
-              version=$(dpkg-deb --field "${package_filepath}" Version)
-              if [ -z "${latest_version}" ] || dpkg --compare-versions "${version}" gt "${latest_version}"; then
-                latest_package_filepath="${package_filepath}"
-                latest_version="${version}"
-              fi
-            done
-            if [ -z "${latest_package_filepath}" ]; then
-              echo "Error: Distribution '${distribution}' has no sfg-apt-source package."
-              exit 1
-            fi
-
-            package_filename=$(basename "${latest_package_filepath}")
-            keyring_filepath=$(mktemp)
-            if ! dpkg-deb --fsys-tarfile "${latest_package_filepath}" | tar -xO "${keyring_member}" >"${keyring_filepath}"; then
-              echo "Error: '${package_filename}' has no keyring '${keyring_member}'."
-              exit 1
-            fi
-            if ! gpg --show-keys --with-colons "${keyring_filepath}" | grep -E '^(fpr|pub|sub):' | grep -qi "${SIGNING_KEY_ID}"; then
-              echo "Error: Signing key '${SIGNING_KEY_ID}' is not in the keyring of '${package_filename}'."
-              echo "Add it to 'src/sfg-apt-source/usr/share/keyrings/sfg-apt-repo.gpg' and bump the sfg-apt-source version."
-              exit 1
-            fi
-            rm "${keyring_filepath}"
-            echo "Signing key '${SIGNING_KEY_ID}' is in the keyring of '${package_filename}'."
-
-            cp "${latest_package_filepath}" "github-pages/sfg-apt-source_${distribution}.deb"
-            echo "Published '${package_filename}' as 'github-pages/sfg-apt-source_${distribution}.deb'."
-          done
 
       - name: Rebuild Directory Listings
         run: scripts/rebuild_directory_listings.py "github-pages"
