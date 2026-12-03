@@ -19,4 +19,4 @@ jobs:
 
       # The tests use an in-memory fake of the GitHub releases and build test packages with dpkg-deb.
       - name: Run Unit Tests
-        run: python3 -m unittest discover -s tests -v
+        run: python3 -m unittest discover -s "tests" -v

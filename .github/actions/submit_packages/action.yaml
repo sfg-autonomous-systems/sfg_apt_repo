@@ -3,10 +3,10 @@ description: Uploads built Debian packages and requests processing by the centra
 
 inputs:
   submitter_app_client_id:
-    description: "The GitHub App client ID used to submit package requests."
+    description: The GitHub App client ID used to submit package requests.
     required: true
   submitter_app_private_key:
-    description: "The private key for the package-submitter GitHub App."
+    description: The private key for the package-submitter GitHub App.
     required: true
   distribution:
     description: >-
@@ -17,18 +17,18 @@ inputs:
   path:
     description: >-
       Path to the generated packages, which this action uploads as an artifact.
-      Mutually exclusive with `artifact_name`; exactly one of the two must be
+      Mutually exclusive with 'artifact_name', exactly one of the two must be
       set. The packages must end up at the root of the artifact, without
-      subdirectories: the processing workflow discovers them with a
-      non-recursive glob, `"submitted_packages/"*.deb`.
+      subdirectories. The processing workflow discovers them with a
+      non-recursive glob.
     required: false
     default: ""
   artifact_name:
     description: >-
       Name of an artifact already uploaded by the current workflow run, holding
       the packages to submit. Use this to skip the re-upload when the build job
-      already published the packages as an artifact. Mutually exclusive with
-      `path`; exactly one of the two must be set.
+      has already published the packages as an artifact. Mutually exclusive with
+      'path', exactly one of the two must be set.
     required: false
     default: ""
 

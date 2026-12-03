@@ -36,23 +36,21 @@ def main() -> None:
     parser.add_argument(
         "--branch",
         required=True,
-        help="Branch of this repository: 'main' uses the production releases, others the test ones.",
+        help="branch of this repository: 'main' uses the production releases, others the test releases",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
-    upload_parser = subparsers.add_parser(
-        "upload", help="Upload packages to a release."
-    )
+    upload_parser = subparsers.add_parser("upload", help="upload packages to a release")
     upload_parser.add_argument(
         "release_name",
-        help="Ubuntu codename, or 'shared' for packages installable on every distribution.",
+        help="Ubuntu codename, or 'shared' for packages installable on every distribution",
     )
     upload_parser.add_argument("packages", nargs="+", type=Path)
     download_parser = subparsers.add_parser(
-        "download", help="Download all packages for publishing."
+        "download", help="download all packages for publishing"
     )
     download_parser.add_argument("packages_directory", type=Path)
     subparsers.add_parser(
-        "list-distributions", help="Print the distributions with a release."
+        "list-distributions", help="print the distributions with a release"
     )
     arguments = parser.parse_args()
 

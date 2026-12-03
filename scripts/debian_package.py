@@ -28,6 +28,7 @@ def control_field(filepath: Path, field: str) -> str:
         raise InvalidPackageError(
             f"'{filepath}' is not a valid Debian package: {result.stderr.strip()}"
         )
+
     return result.stdout.strip()
 
 
