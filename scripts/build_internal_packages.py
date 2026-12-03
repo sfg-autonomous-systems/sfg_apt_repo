@@ -113,7 +113,8 @@ def build_packages(
                 distributions if distribution_specific else [SHARED_RELEASE_NAME]
             )
 
-            all_packages_exist = True
+            # Without any distribution, a distribution specific package has nothing to exist in.
+            all_packages_exist = bool(release_names)
             for release_name in release_names:
                 release = store.get_release(release_name)
                 version = control["Version"]

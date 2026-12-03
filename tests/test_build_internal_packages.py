@@ -4,12 +4,15 @@ Building packages requires dpkg-deb, so run the tests on Ubuntu:
     python3 -m unittest discover -s tests
 """
 
+import contextlib
+import io
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPOSITORY_DIRECTORY = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPOSITORY_DIRECTORY / "scripts"))
@@ -111,6 +114,35 @@ class BuildInternalPackagesTest(unittest.TestCase):
         self.api.create_release("test-resolute")
         names = self.built_names(build_internal_packages.build_packages(self.store))
         self.assertEqual(names, {"resolute": ["sfg-apt-source_1.0.0~resolute_all.deb"]})
+
+    def build_with_changed_sources(self, store: PackageStore) -> str:
+        """Build as if every source changed in the commit range and return the output."""
+        output = io.StringIO()
+        with (
+            mock.patch.object(
+                build_internal_packages, "has_source_changed", return_value=True
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            build_internal_packages.build_packages(store, "base", "head")
+        return output.getvalue()
+
+    def test_warns_about_changed_sources_of_existing_versions(self) -> None:
+        built = build_internal_packages.build_packages(self.store)
+        for release_name, paths in built.items():
+            upload_packages(self.store, release_name, paths)
+
+        output = self.build_with_changed_sources(self.store)
+        self.assertIn("Warning: 'src/sfg-apt-source' changed", output)
+        self.assertIn("Warning: 'src/sfg-rosdep-index' changed", output)
+
+    def test_no_warning_for_distribution_specific_packages_without_distributions(
+        self,
+    ) -> None:
+        store = PackageStore(FakeGitHubReleaseClient(), "test-", TRUSTED_UPLOADER)
+
+        output = self.build_with_changed_sources(store)
+        self.assertNotIn("Warning: 'src/sfg-apt-source' changed", output)
 
 
 if __name__ == "__main__":
