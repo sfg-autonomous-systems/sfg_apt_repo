@@ -1,4 +1,4 @@
-"""Tests for scripts/package_storage.py with an in-memory fake of the GitHub releases.
+"""Tests for "scripts/package_storage.py" with an in-memory fake of the GitHub releases.
 
 Like GitHub releases, the fake replaces "~" and ":" in asset names with ".", keeps labels as given,
 gives every asset a SHA-256 digest, and fails when an asset name is uploaded twice.

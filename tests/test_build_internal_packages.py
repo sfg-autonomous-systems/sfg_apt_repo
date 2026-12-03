@@ -1,4 +1,4 @@
-"""Tests for scripts/build_internal_packages.py with the real src/ packages and a fake of the releases.
+"""Tests for "scripts/build_internal_packages.py" with the real packages in "src" and a fake of the releases.
 
 Building packages requires dpkg-deb, so run the tests on Ubuntu:
     python3 -m unittest discover -s tests

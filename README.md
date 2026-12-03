@@ -37,7 +37,7 @@ Once completed, you can use `rosdep install` in your workspaces as usual, and it
 ## For Developers: Publishing Packages
 
 > [!important]
-> This repository is completely automated. **Do not upload, edit or delete package files manually.**
+> This repository is completely automated. **Do not modify releases or their assets manually.**
 
 To publish a package to this repository, your worker repository must build the package, and then call this repository's GitHub Action to securely submit it.
 
@@ -95,33 +95,7 @@ jobs:
 
 The `.deb` files must be at the **root** of the artifact, with no subdirectories, for either input. The processing workflow downloads the artifact into `./submitted_packages` and discovers packages with the non-recursive glob `"submitted_packages/"*.deb`, so anything nested deeper is silently ignored. `upload-artifact` stores files relative to the least common ancestor of the search paths, so `path: dist/*.deb` yields a flat artifact (root = `dist`), whereas `path: dist/` would preserve the directory and break discovery.
 
-### Package Storage
-
-Packages are not stored in git. They are stored as assets of these GitHub releases:
-
-| Release             | Contents                                                         | Published into         |
-| ------------------- | ---------------------------------------------------------------- | ---------------------- |
-| `shared`            | Packages that are installable on every distribution, stored once | every distribution     |
-| `jammy`, `noble`, … | Packages built for one Ubuntu distribution                       | that distribution only |
-
-The [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow downloads all releases and rebuilds the APT repository on GitHub Pages from them. To add a new distribution, add it to the allowed distributions in [Process Submitted Package(s)](.github/workflows/process_submitted_packages.yaml). Its first submitted package then creates its release, and it also gets every package of the `shared` release.
-
-Every upload is checked before anything is uploaded, see [scripts/package_storage.py](scripts/package_storage.py):
-
-- A package version can only be uploaded once. Submitting identical content again, e.g. by re-running the processing workflow, is skipped. A rebuilt package is never identical, so different content under an existing version fails, increment the `Version` instead.
-- A package must be stored either in `shared` or in distribution releases, never both.
-- Only assets uploaded by the `sfg-apt-repo-uploader` app are trusted. An asset uploaded by anyone else, e.g. by hand, blocks uploads of the same package and makes the publish workflow fail until it is deleted.
-- GitHub replaces `~` and `:` in asset names with `.`. Each asset's label therefore holds the exact filename `<Package>_<Version>_<Architecture>.deb`. Two versions that only differ in these characters, e.g. `1.0.0~jammy1` and `1.0.0.jammy1`, can't both be stored.
-
-Runs on branches other than the default branch use separate releases with the `test-` prefix, e.g. `test-jammy`, and never touch the production releases.
-
-### Internal Packages
-
-Internal packages are owned by this repository, such as `sfg-rosdep-index`. They are defined in `src/<package>/` as a raw `dpkg-deb` tree with a `DEBIAN/control` file. The [Build Internal Packages](.github/workflows/build_internal_packages.yaml) workflow runs [scripts/build_internal_packages.py](scripts/build_internal_packages.py) and uploads every package version that is missing from its release. To release a change, bump `Version` in the package's `DEBIAN/control` file.
-
-Each package is built once and stored in the `shared` release, so it is published into every distribution.
-
-## For Admins: Setup Instructions
+## For Admins: Setup and Maintenance
 
 This repository relies on a two-app architecture. This ensures worker repositories can request a package upload, but only the central repository has the cryptographic authority to download, verify, and store the packages.
 
@@ -166,7 +140,7 @@ Do this when a repository starts publishing packages, and undo it when it stops.
     | **GitHub App name**                         | `sfg-apt-repo-uploader`                                                      |
     | **Homepage URL**                            | `https://github.com/sfg-autonomous-systems/sfg_apt_repo`                     |
     | **Webhook > Active**                        | Unchecked                                                                    |
-    | **Permissions > Repository permissions**    | Set **Contents** to **Read and write** (required to upload release assets).<br>Set **Actions** to **Read-only**. |
+    | **Permissions > Repository permissions**    | Set **Contents** to **Read and write**.<br>Set **Actions** to **Read-only**. |
     | **Where can this GitHub App be installed?** | `Only on this account`                                                       |
 3. Click **Create GitHub App**.
 4. Save the **Client ID**.
@@ -180,14 +154,6 @@ Do this when a repository starts publishing packages, and undo it when it stops.
     | `SFG_APT_REPO_UPLOADER_APP_CLIENT_ID`   | Paste the Client ID copied previously.                       |
     | `SFG_APT_REPO_UPLOADER_APP_PRIVATE_KEY` | Paste the **entire** contents of the downloaded `.pem` file. |
 10. Delete the downloaded `.pem` file.
-
-### Protect the Package Releases
-
-The releases are the only copy of the packages. Deleting a release deletes every package in it, and unlike git there is no history to recover from.
-
-GitHub has no per-release permissions: everyone with write access to this repository can upload and delete releases and their assets. Tag rulesets don't help, because they only protect the tag, not the release attached to it. The scripts therefore only publish assets uploaded by the uploader app. Keep write access to this repository limited to the people who maintain it. Developers submit packages through the action and only need read access.
-
-Keep **Settings** > **General** > **Releases** > **Enable release immutability** disabled. The releases are updated with new assets over time.
 
 ### Configure GPG Repository Signing
 
@@ -221,10 +187,35 @@ Aptly requires a passphrase-less GPG key to sign the repository automatically du
     | `GPG_KEY_ID`      | The 16-character key ID. |
     | `GPG_PRIVATE_KEY` | The GPG private key.     |
 
-## For Maintainers: Changing the Package Workflows
+### Package Storage
 
-This section is only relevant when changing the workflows or scripts of this repository.
+Debian packages are stored as assets of these GitHub releases:
 
-### Tests
+| Release               | Contents                                                         | Published into         |
+| -------------------   | ---------------------------------------------------------------- | ---------------------- |
+| `shared`              | Packages that are installable on every distribution, stored once | every distribution     |
+| `jammy`, `noble`, ... | Packages built for one Ubuntu distribution                       | that distribution only |
 
-The scripts in [scripts/](scripts/) are tested with `python3 -m unittest discover -s tests` (requires `dpkg-deb`, e.g. on Ubuntu). The [Run Tests](.github/workflows/run_tests.yaml) workflow runs them for pull requests and pushes to `main` that change `scripts/` or `tests/`.
+The [publish package(s) workflow](.github/workflows/publish_packages.yaml) downloads all releases and rebuilds the APT repository on GitHub Pages from them. To add a new distribution, add it to the allowed distributions in [process submitted package(s) workflow](.github/workflows/process_submitted_packages.yaml). Its first submitted package then creates its release, and it also gets every package of the `shared` release.
+
+Every upload is checked before anything is uploaded, see [scripts/package_storage.py](scripts/package_storage.py):
+
+- A package version can only be uploaded once. Submitting identical content again, e.g. by re-running the processing workflow, is skipped. A rebuilt package is never identical, so different content under an existing version fails, increment the Debian package version instead.
+- A package must be stored either in `shared` or in distribution releases, never both.
+- Only assets uploaded by the `sfg-apt-repo-uploader` app are trusted. An asset uploaded by anyone else, e.g. by hand, blocks uploads of the same package and makes the publish package(s) workflow fail until it is deleted.
+- GitHub replaces `~` and `:` in asset names with `.`. Each asset's label therefore holds the exact filename `<Package>_<Version>_<Architecture>.deb`. Two versions that only differ in these characters, e.g. `1.0.0~jammy1` and `1.0.0.jammy1`, can't both be stored.
+
+> [!note]
+> Workflow runs on branches other than the default branch use separate releases with the `test-` prefix, e.g. `test-jammy`, and never touch the production releases.
+
+#### Protect the Package Releases
+
+The releases are the only copy of the packages. Deleting a release deletes every package in it, and unlike git there is no history to recover from.
+
+GitHub has no per-release permissions: everyone with write access to this repository can upload and delete releases and their assets. Tag rulesets don't help, because they only protect the tag, not the release attached to it. The scripts therefore only publish assets uploaded by the uploader app. Keep write access to this repository limited to the people who maintain it. Developers submit packages through the action and only need read access.
+
+Keep **Settings** > **General** > **Releases** > **Enable release immutability** disabled. The releases are updated with new assets over time.
+
+### Internal Packages
+
+Internal packages such as `sfg-rosdep-index` are defined in `src/<package>` as raw `dpkg-deb` trees. The [build internal packages workflow](.github/workflows/build_internal_packages.yaml) uploads every version that isn't stored yet, so to release a change, bump `Version` in `DEBIAN/control`.
