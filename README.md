@@ -15,28 +15,6 @@ curl -fsSLo /tmp/sfg-apt-source.deb "https://sfg-autonomous-systems.github.io/sf
 sudo apt install -y /tmp/sfg-apt-source.deb && sudo apt update
 ```
 
-`sfg-apt-source` is updated through the repository itself, so future changes such as a new signing key reach you with a regular `sudo apt upgrade`.
-
-### Manual Setup
-
-If you can't use `sfg-apt-source`, you can add the repository by hand. Unlike the package, this setup isn't updated automatically, so you need to repeat it when the signing key changes. Use it as well if you mirror the repository or manage APT sources yourself.
-
-```bash
-# Add the GPG signing key.
-sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSLo /etc/apt/keyrings/sfg-apt-repo.asc "https://sfg-autonomous-systems.github.io/sfg_apt_repo/sfg-apt-repo-public.asc"
-# Add the APT repository.
-sudo tee /etc/apt/sources.list.d/sfg-apt-repo.sources >/dev/null <<EOF
-Types: deb
-URIs: https://sfg-autonomous-systems.github.io/sfg_apt_repo
-Suites: $(. /etc/os-release && echo "$UBUNTU_CODENAME")
-Components: main
-Signed-By: /etc/apt/keyrings/sfg-apt-repo.asc
-EOF
-# Update package lists.
-sudo apt update
-```
-
 ### Configure `rosdep`
 
 If you are developing ROS packages that depend on custom SFG packages, you need to tell `rosdep` where to find our custom dependency rules. We provide a helper package that automatically configures this for you. Run the following commands to install the index and update your local `rosdep` cache:
@@ -208,7 +186,7 @@ Aptly requires a passphrase-less GPG key to sign the repository automatically du
     ```
    The publish workflow fails if the signing key from `GPG_KEY_ID` isn't in the keyring of the newest `sfg-apt-source` package of every distribution.
 
-### Rotate the GPG Signing Key
+#### Rotate the GPG Signing Key
 
 Clients only trust the keys in the keyring shipped by `sfg-apt-source`, so a new key must reach them before it signs the repository. The publish workflow fails if the signing key isn't in the keyring of the newest published `sfg-apt-source` package.
 
@@ -219,10 +197,8 @@ Clients only trust the keys in the keyring shipped by `sfg-apt-source`, so a new
     gpg --export <OLD_KEY_ID> <NEW_KEY_ID> >"src/sfg-apt-source/usr/share/keyrings/sfg-apt-repo.gpg"
     ```
 3. Bump the `Version` in [src/sfg-apt-source/DEBIAN/control](src/sfg-apt-source/DEBIAN/control) and merge. Clients receive the new keyring with `apt upgrade`.
-4. Give users time to upgrade, then replace the `GPG_KEY_ID` and `GPG_PRIVATE_KEY` secrets (steps 3 and 4 above) and run the [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow. Users of the [Manual Setup](#manual-setup) must download the key again.
+4. Give users time to upgrade, then replace the `GPG_KEY_ID` and `GPG_PRIVATE_KEY` secrets (steps 3 and 4 above) and run the [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow.
 5. Later, remove the old key from the keyring in another version bump.
-
-A client that missed the rotation fails on `apt update` with `NO_PUBKEY` and has to install the bootstrap package again, see [Add the APT Repository](#add-the-apt-repository). If the old key was compromised, ship only the new key in step 2 and switch the secrets right after step 3.
 
 ### Package Storage
 

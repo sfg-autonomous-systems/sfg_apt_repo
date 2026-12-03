@@ -157,10 +157,6 @@ jobs:
             cp -r "${HOME}/.aptly/public/." "github-pages/"
           fi
 
-          # The public signing key for the manual setup.
-          gpg --armor --export "${{ secrets.GPG_KEY_ID }}" >"github-pages/sfg-apt-repo-public.asc"
-          echo "GPG public key published to 'github-pages/sfg-apt-repo-public.asc'."
-
       - name: Rebuild Directory Listings
         run: scripts/rebuild_directory_listings.py "github-pages"
 
