@@ -59,8 +59,8 @@ jobs:
             echo "Error: Invalid run_id. Must be a numeric workflow run ID."
             valid=false
           fi
-          # "shared" stores the packages in the shared release. Add a new distribution here, to the
-          # tag ruleset and to the README before submitting its first package.
+          # "shared" stores the packages in the shared release. Add a new distribution here before
+          # submitting its first package.
           if [[ ! "${DISTRIBUTION}" =~ ^(shared|jammy|noble|resolute)$ ]]; then
             echo "Error: Invalid distribution. Supported distributions: shared, jammy, noble, resolute."
             valid=false

@@ -104,7 +104,7 @@ Packages are not stored in git. They are stored as assets of these GitHub releas
 | `shared`            | Packages that are installable on every distribution, stored once | every distribution     |
 | `jammy`, `noble`, … | Packages built for one Ubuntu distribution                       | that distribution only |
 
-The [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow downloads all releases and rebuilds the APT repository on GitHub Pages from them. To add a new distribution, add it to the allowed distributions in [Process Submitted Package(s)](.github/workflows/process_submitted_packages.yaml) and to the tag ruleset, see [Protect the Package Releases](#protect-the-package-releases). Its first submitted package then creates its release, and it also gets every package of the `shared` release.
+The [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow downloads all releases and rebuilds the APT repository on GitHub Pages from them. To add a new distribution, add it to the allowed distributions in [Process Submitted Package(s)](.github/workflows/process_submitted_packages.yaml). Its first submitted package then creates its release, and it also gets every package of the `shared` release.
 
 Every upload is checked before anything is uploaded, see [scripts/package_storage.py](scripts/package_storage.py):
 
@@ -183,15 +183,9 @@ Do this when a repository starts publishing packages, and undo it when it stops.
 
 ### Protect the Package Releases
 
-The releases are the only copy of the packages. Deleting a release deletes every package in it, and unlike git there is no history to recover from. The uploader app never pushes to branches, so it needs no bypass for the branch rulesets.
+The releases are the only copy of the packages. Deleting a release deletes every package in it, and unlike git there is no history to recover from.
 
-GitHub has no per-release permissions: everyone with write access to this repository can upload and delete release assets. The scripts therefore only publish assets uploaded by the uploader app. Keep write access to this repository limited to the people who maintain it. Developers submit packages through the action and only need read access.
-
-1. Navigate to this repository's **Settings** > **Rules** > **Rulesets** and click **New ruleset** > **New tag ruleset**.
-2. Set **Ruleset name** to `Package Releases` and **Enforcement status** to **Active**.
-3. Under **Bypass list** click **Add bypass** and select the `sfg-apt-repo-uploader` app.
-4. Under **Target tags** add the patterns `shared`, `jammy`, `noble` and `resolute`. Add every new distribution here as well, see [Package Storage](#package-storage).
-5. Enable **Restrict updates** and **Restrict deletions**, then click **Create**.
+GitHub has no per-release permissions: everyone with write access to this repository can upload and delete releases and their assets. Tag rulesets don't help, because they only protect the tag, not the release attached to it. The scripts therefore only publish assets uploaded by the uploader app. Keep write access to this repository limited to the people who maintain it. Developers submit packages through the action and only need read access.
 
 Keep **Settings** > **General** > **Releases** > **Enable release immutability** disabled. The releases are updated with new assets over time.
 
