@@ -18,7 +18,6 @@ from package_storage import SHARED_RELEASE_NAME, PackageStore, upload_packages
 from test_package_storage import TRUSTED_UPLOADER, FakeGitHubReleaseClient
 
 
-@unittest.skipUnless(shutil.which("dpkg-deb"), "dpkg-deb is required to build packages")
 class BuildInternalPackagesTest(unittest.TestCase):
     def setUp(self) -> None:
         directory = Path(tempfile.mkdtemp())
