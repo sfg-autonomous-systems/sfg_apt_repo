@@ -4,12 +4,15 @@
 See scripts/package_storage.py for how packages are stored and validated.
 
 Usage:
-    release_assets.py --branch <branch> upload <distribution|shared> <package.deb>...
-    release_assets.py --branch <branch> download <packages directory>
-    release_assets.py --branch <branch> list-distributions
+    release_assets.py <repository options> upload <distribution|shared> <package.deb>...
+    release_assets.py <repository options> download <packages directory>
+    release_assets.py <repository options> list-distributions
 
---branch is the branch of this repository the workflow runs on: "main" uses the production
-releases, every other branch the test releases. The GitHub CLI reads its token from GH_TOKEN.
+The repository options select the releases and are passed in by the workflow:
+    --repository <owner/name> --branch <branch> --production-branch <branch>
+    --trusted-uploader <login>
+The production branch uses the production releases, every other branch the test releases. The
+GitHub CLI reads its token from GH_TOKEN.
 """
 
 import argparse
@@ -21,6 +24,7 @@ from debian_package import InvalidPackageError
 from package_storage import (
     PackageStore,
     ReleaseError,
+    add_repository_arguments,
     download_packages,
     upload_packages,
 )
@@ -33,11 +37,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument(
-        "--branch",
-        required=True,
-        help="branch of this repository: 'main' uses the production releases, others the test releases",
-    )
+    add_repository_arguments(parser)
     subparsers = parser.add_subparsers(dest="command", required=True)
     upload_parser = subparsers.add_parser("upload", help="upload packages to a release")
     upload_parser.add_argument(
@@ -55,7 +55,7 @@ def main() -> None:
     arguments = parser.parse_args()
 
     try:
-        store = PackageStore.for_branch(arguments.branch)
+        store = PackageStore.from_arguments(arguments)
         if arguments.command == "upload":
             upload_packages(store, arguments.release_name, arguments.packages)
         elif arguments.command == "download":

@@ -15,7 +15,7 @@ sys.path.insert(0, str(REPOSITORY_DIRECTORY / "scripts"))
 
 import build_internal_packages
 from package_storage import SHARED_RELEASE_NAME, PackageStore, upload_packages
-from test_package_storage import FakeGitHubReleaseClient
+from test_package_storage import TRUSTED_UPLOADER, FakeGitHubReleaseClient
 
 
 @unittest.skipUnless(shutil.which("dpkg-deb"), "dpkg-deb is required to build packages")
@@ -36,7 +36,7 @@ class BuildInternalPackagesTest(unittest.TestCase):
         self.api = FakeGitHubReleaseClient()
         for tag in ("test-jammy", "test-noble"):
             self.api.create_release(tag)
-        self.store = PackageStore(self.api, tag_prefix="test-")
+        self.store = PackageStore(self.api, "test-", TRUSTED_UPLOADER)
 
     def test_builds_packages_into_shared(self) -> None:
         built = build_internal_packages.build_packages(self.store)

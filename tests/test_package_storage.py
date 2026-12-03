@@ -8,6 +8,7 @@ Building test packages requires dpkg-deb, so run the tests on Ubuntu:
     python3 -m unittest discover -s tests
 """
 
+import argparse
 import hashlib
 import shutil
 import subprocess
@@ -22,18 +23,20 @@ import package_storage
 from debian_package import sha256
 from package_storage import (
     SHARED_RELEASE_NAME,
-    TRUSTED_UPLOADER,
     GitHubReleaseAsset,
     PackageStatus,
     PackageStore,
     ReleaseApi,
     ReleaseError,
+    add_repository_arguments,
     download_packages,
     github_release_asset_name,
     tag_prefix_of_branch,
     upload_packages,
     validate_release_name,
 )
+
+TRUSTED_UPLOADER = "uploader[bot]"
 
 
 class FakeGitHubReleaseClient(ReleaseApi):
@@ -94,7 +97,7 @@ class PackageStorageTest(unittest.TestCase):
         self.directory = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.directory)
         self.api = FakeGitHubReleaseClient()
-        self.store = PackageStore(self.api, tag_prefix="test-")
+        self.store = PackageStore(self.api, "test-", TRUSTED_UPLOADER)
 
     def build(self, package: str, version: str, description: str = "test") -> Path:
         tree = self.directory / "trees" / f"{package}_{version}_{description}"
@@ -116,13 +119,39 @@ class PackageStorageTest(unittest.TestCase):
         return {label for label, _ in self.api.releases.get(tag, {}).values()}
 
     def test_test_branches_use_test_prefix(self) -> None:
-        self.assertEqual(tag_prefix_of_branch("main"), "")
-        self.assertEqual(tag_prefix_of_branch("feature"), "test-")
-        self.assertEqual(tag_prefix_of_branch(""), "test-")
+        self.assertEqual(tag_prefix_of_branch("main", "main"), "")
+        self.assertEqual(tag_prefix_of_branch("develop", "develop"), "")
+        self.assertEqual(tag_prefix_of_branch("main", "develop"), "test-")
+        self.assertEqual(tag_prefix_of_branch("feature", "main"), "test-")
+        self.assertEqual(tag_prefix_of_branch("", "main"), "test-")
         self.assertEqual(
-            PackageStore(self.api, tag_prefix="").release("jammy").tag, "jammy"
+            PackageStore(self.api, "", TRUSTED_UPLOADER).release("jammy").tag, "jammy"
         )
         self.assertEqual(self.store.release("jammy").tag, "test-jammy")
+
+    def test_repository_arguments_select_the_releases(self) -> None:
+        parser = argparse.ArgumentParser()
+        add_repository_arguments(parser)
+        options = [
+            "--repository=owner/name",
+            "--production-branch=develop",
+            "--trusted-uploader=uploader[bot]",
+        ]
+        store = PackageStore.from_arguments(
+            parser.parse_args([*options, "--branch=develop"])
+        )
+        self.assertEqual(store.release("jammy").tag, "jammy")
+        self.assertEqual(store.trusted_uploader, "uploader[bot]")
+        store = PackageStore.from_arguments(
+            parser.parse_args([*options, "--branch=main"])
+        )
+        self.assertEqual(store.release("jammy").tag, "test-jammy")
+        with self.assertRaisesRegex(ReleaseError, "--trusted-uploader"):
+            PackageStore.from_arguments(
+                parser.parse_args(
+                    [*options[:2], "--trusted-uploader=", "--branch=develop"]
+                )
+            )
 
     def test_distributions_exclude_shared_and_other_prefixes(self) -> None:
         for tag in (
@@ -136,7 +165,7 @@ class PackageStorageTest(unittest.TestCase):
             self.api.create_release(tag)
         self.assertEqual(self.store.distributions(), ["jammy", "noble"])
         self.assertEqual(
-            PackageStore(self.api, tag_prefix="").distributions(), ["jammy"]
+            PackageStore(self.api, "", TRUSTED_UPLOADER).distributions(), ["jammy"]
         )
 
     def test_upload_creates_release_and_labels_with_canonical_name(self) -> None:
@@ -292,7 +321,7 @@ class PackageStorageTest(unittest.TestCase):
             download_packages(self.store, self.directory / "packages")
 
     def test_trusted_uploader_can_be_configured(self) -> None:
-        store = PackageStore(self.api, tag_prefix="test-", trusted_uploader="tester")
+        store = PackageStore(self.api, "test-", "tester")
         self.api.create_release("test-jammy")
         self.api.releases["test-jammy"]["demo_1.0.0_all.deb"] = (
             "demo_1.0.0_all.deb",

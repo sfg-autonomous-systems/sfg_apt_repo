@@ -113,7 +113,7 @@ Every upload is checked before anything is uploaded, see [scripts/package_storag
 - Only assets uploaded by the `sfg-apt-repo-uploader` app are trusted. An asset uploaded by anyone else, e.g. by hand, blocks uploads of the same package and makes the publish workflow fail until it is deleted.
 - GitHub replaces `~` and `:` in asset names with `.`. Each asset's label therefore holds the exact filename `<Package>_<Version>_<Architecture>.deb`. Two versions that only differ in these characters, e.g. `1.0.0~jammy1` and `1.0.0.jammy1`, can't both be stored.
 
-Runs on branches other than `main` use separate releases with the `test-` prefix, e.g. `test-jammy`, and never touch the production releases.
+Runs on branches other than the default branch use separate releases with the `test-` prefix, e.g. `test-jammy`, and never touch the production releases.
 
 ### Internal Packages
 

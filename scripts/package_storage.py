@@ -15,12 +15,15 @@ is compared with the asset digest (SHA-256). Existing assets are never overwritt
 Anyone with write access to the repository can upload release assets, so only assets uploaded by
 the uploader app are trusted: they block conflicting uploads and are the only ones published.
 
-Runs on the branch "main" use the production releases. Every other branch, including an unknown
-one, uses releases with the "test-" tag prefix, e.g. "test-jammy".
+Runs on the production branch (the repository's default branch) use the production releases.
+Every other branch, including an unknown one, uses releases with the "test-" tag prefix, e.g.
+"test-jammy".
 
-The GitHub CLI reads its token from GH_TOKEN.
+The repository, the production branch and the trusted uploader are passed in by the workflows,
+see add_repository_arguments(). The GitHub CLI reads its token from GH_TOKEN.
 """
 
+import argparse
 import json
 import os
 import re
@@ -36,10 +39,6 @@ from debian_package import InvalidPackageError, canonical_name, sha256
 
 SHARED_RELEASE_NAME = "shared"
 TEST_TAG_PREFIX = "test-"
-PRODUCTION_BRANCH = "main"
-REPOSITORY = "sfg-autonomous-systems/sfg_apt_repo"
-# GitHub shows uploads made with a GitHub App's token as "<app slug>[bot]".
-TRUSTED_UPLOADER = "sfg-apt-repo-uploader[bot]"
 ASSET_LIMIT = 1000
 ASSET_WARNING_THRESHOLD = 900
 RELEASE_NAME_PATTERN = re.compile(r"^[a-z]+$")
@@ -275,9 +274,9 @@ class GitHubReleaseClient(ReleaseApi):
         )
 
 
-def tag_prefix_of_branch(branch: str) -> str:
-    """Return the tag prefix for a branch of this repository: none for main, "test-" otherwise."""
-    return "" if branch == PRODUCTION_BRANCH else TEST_TAG_PREFIX
+def tag_prefix_of_branch(branch: str, production_branch: str) -> str:
+    """Return the tag prefix for a branch: none for the production branch, "test-" otherwise."""
+    return "" if branch == production_branch else TEST_TAG_PREFIX
 
 
 class PackageRelease:
@@ -410,7 +409,7 @@ class PackageRelease:
 class PackageStore:
     """All package releases of either the production or the test setup.
 
-    Production (branch main): the releases "shared", "jammy", "noble", ...
+    Production (the production branch): the releases "shared", "jammy", "noble", ...
     Test (every other branch): the same releases with "test-" in front, e.g. "test-jammy". The
     tag prefix ("" or "test-") is the only difference, so test runs never touch production.
 
@@ -421,7 +420,7 @@ class PackageStore:
         self,
         api: ReleaseApi,
         tag_prefix: str,
-        trusted_uploader: str = TRUSTED_UPLOADER,
+        trusted_uploader: str,
     ) -> None:
         self.api = api
         self.tag_prefix = tag_prefix
@@ -429,9 +428,21 @@ class PackageStore:
         self._releases: dict[str, PackageRelease] = {}
 
     @classmethod
-    def for_branch(cls, branch: str) -> "PackageStore":
-        """Return the store of this repository's releases for a branch of this repository."""
-        return cls(GitHubReleaseClient(REPOSITORY), tag_prefix_of_branch(branch))
+    def from_arguments(cls, arguments: argparse.Namespace) -> "PackageStore":
+        """Return the store for the arguments added by add_repository_arguments()."""
+        for option, value in (
+            ("--repository", arguments.repository),
+            ("--branch", arguments.branch),
+            ("--production-branch", arguments.production_branch),
+            ("--trusted-uploader", arguments.trusted_uploader),
+        ):
+            if not value:
+                raise ReleaseError(f"{option} must not be empty.")
+        return cls(
+            GitHubReleaseClient(arguments.repository),
+            tag_prefix_of_branch(arguments.branch, arguments.production_branch),
+            arguments.trusted_uploader,
+        )
 
     def release(self, name: str) -> PackageRelease:
         """Return the release with a name, e.g. "jammy" or "shared". It may not exist yet."""
@@ -449,6 +460,31 @@ class PackageStore:
             if match
         ]
         return sorted(name for name in names if name != SHARED_RELEASE_NAME)
+
+
+def add_repository_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the arguments that select the package releases, see PackageStore.from_arguments()."""
+    parser.add_argument(
+        "--repository",
+        required=True,
+        help="repository holding the package releases, e.g. sfg-autonomous-systems/sfg_apt_repo",
+    )
+    parser.add_argument(
+        "--branch",
+        required=True,
+        help="branch the workflow runs on: the production branch uses the production releases, "
+        "others the test releases",
+    )
+    parser.add_argument(
+        "--production-branch",
+        required=True,
+        help="branch that uses the production releases, usually the default branch",
+    )
+    parser.add_argument(
+        "--trusted-uploader",
+        required=True,
+        help="login whose assets are trusted, e.g. sfg-apt-repo-uploader[bot]",
+    )
 
 
 def validate_release_name(release_name: str) -> None:
