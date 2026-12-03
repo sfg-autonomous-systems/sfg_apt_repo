@@ -190,7 +190,7 @@ GitHub has no per-release permissions: everyone with write access to this reposi
 1. Navigate to this repository's **Settings** > **Rules** > **Rulesets** and click **New ruleset** > **New tag ruleset**.
 2. Set **Ruleset name** to `Package Releases` and **Enforcement status** to **Active**.
 3. Under **Bypass list** click **Add bypass** and select the `sfg-apt-repo-uploader` app.
-4. Under **Target tags** add the patterns `shared`, `jammy` and `noble`. Add every new distribution here as well, see [Package Storage](#package-storage).
+4. Under **Target tags** add the patterns `shared`, `jammy`, `noble` and `resolute`. Add every new distribution here as well, see [Package Storage](#package-storage).
 5. Enable **Restrict updates** and **Restrict deletions**, then click **Create**.
 
 Keep **Settings** > **General** > **Releases** > **Enable release immutability** disabled. The releases are updated with new assets over time.
