@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build the internal Debian packages defined in src/<package>/ that are missing from the releases.
+"""Build the internal Debian packages defined in "src/<package>" that are missing from the releases.
 
-Internal packages are owned by this repository, e.g. sfg-rosdep-index. Each src/<package>/
-directory is a raw dpkg-deb tree with a DEBIAN/control file. Every package is built once and
+Internal packages are owned by this repository, e.g. sfg-rosdep-index. Each "src/<package>"
+directory is a raw dpkg-deb tree with a "DEBIAN/control" file. Every package is built once and
 belongs to the shared release, which is published into every distribution.
 
 A package is only built if its canonical filename is missing from its release, see
-scripts/package_storage.py. Built packages are written to build/<release name>/. With --upload,
+"scripts/package_storage.py". Built packages are written to "build/<release name>". With --upload,
 they are uploaded to their releases afterwards.
 
 Usage:
@@ -45,6 +45,7 @@ BUILD_DIRECTORY = REPOSITORY_DIRECTORY / "build"
 def source_changed(source_directory: Path, diff_base: str, diff_head: str) -> bool:
     if not diff_base or not diff_head:
         return False
+
     result = subprocess.run(
         ["git", "diff", "--quiet", diff_base, diff_head, "--", str(source_directory)],
         cwd=REPOSITORY_DIRECTORY,
@@ -101,24 +102,25 @@ def main() -> None:
     # Keep log lines in order when stdout is a pipe, as in GitHub Actions.
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(line_buffering=True)
+
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument(
         "--branch",
         required=True,
-        help="Branch of this repository: 'main' uses the production releases, others the test ones.",
+        help="branch of this repository: 'main' uses the production releases, others the test releases",
     )
     parser.add_argument(
         "--upload",
         action="store_true",
-        help="Upload the built packages to their releases.",
+        help="upload the built packages to their releases",
     )
     parser.add_argument(
-        "--diff-base", default="", help="Start of the changed commit range."
+        "--diff-base", default="", help="start of the changed commit range"
     )
     parser.add_argument(
-        "--diff-head", default="", help="End of the changed commit range."
+        "--diff-head", default="", help="end of the changed commit range"
     )
     arguments = parser.parse_args()
 

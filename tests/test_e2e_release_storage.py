@@ -262,11 +262,11 @@ def main() -> None:
     parser.add_argument(
         "--repository",
         required=True,
-        help="Temporary test repository, e.g. sfg-autonomous-systems/release-asset-name-test.",
+        help="temporary test repository, e.g. sfg-autonomous-systems/release-asset-name-test",
     )
     parser.add_argument(
         "--trusted-uploader",
-        help="Login of the token's user (default: read from the token).",
+        help="login of the token's user (default: read from the token)",
     )
     arguments = parser.parse_args()
     if arguments.repository == REPOSITORY:

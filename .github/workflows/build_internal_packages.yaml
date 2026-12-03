@@ -39,7 +39,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Builds every src/<package> that is missing from its release into build/<release name>/.
+      # Builds every "src/<package>" that is missing from its release into "build/<release name>".
       # Only pushes upload the built packages. Pull requests compare against the releases of their
       # target branch.
       - name: Build and Upload Internal Packages
