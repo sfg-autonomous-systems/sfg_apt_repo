@@ -56,13 +56,13 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           PRODUCTION_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          python3 "scripts/release_assets.py" --repository "${REPOSITORY}" --branch "${BRANCH}" \
+          "scripts/release_assets.py" --repository "${REPOSITORY}" --branch "${BRANCH}" \
             --production-branch "${PRODUCTION_BRANCH}" --trusted-uploader "${TRUSTED_UPLOADER}" \
             download "packages"
 
       # Discover ROS Debian packages and generate the rosdep rules and source index files.
       - name: Rebuild Rosdep Rules
-        run: python3 "scripts/rebuild_rosdep_rules.py"
+        run: scripts/rebuild_rosdep_rules.py
 
       - name: Rebuild APT Repository
         run: |
@@ -104,7 +104,7 @@ jobs:
           echo "GPG public key published to 'github-pages/sfg-apt-repo-public.gpg'."
 
       - name: Rebuild Directory Listings
-        run: python3 "scripts/rebuild_directory_listings.py" "github-pages"
+        run: scripts/rebuild_directory_listings.py "github-pages"
 
       - name: Publish Artifact for GitHub Pages
         uses: actions/upload-pages-artifact@v5

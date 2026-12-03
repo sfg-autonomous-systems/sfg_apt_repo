@@ -65,4 +65,4 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then
             arguments+=(--upload)
           fi
-          python3 "scripts/build_internal_packages.py" "${arguments[@]}"
+          "scripts/build_internal_packages.py" "${arguments[@]}"
