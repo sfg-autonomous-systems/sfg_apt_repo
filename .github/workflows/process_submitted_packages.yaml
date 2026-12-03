@@ -61,8 +61,8 @@ jobs:
           fi
           # "shared" stores the packages in the shared release. Add a new distribution here, to the
           # tag ruleset and to the README before submitting its first package.
-          if [[ ! "${DISTRIBUTION}" =~ ^(shared|jammy|noble)$ ]]; then
-            echo "Error: Invalid distribution. Supported distributions: shared, jammy, noble."
+          if [[ ! "${DISTRIBUTION}" =~ ^(shared|jammy|noble|resolute)$ ]]; then
+            echo "Error: Invalid distribution. Supported distributions: shared, jammy, noble, resolute."
             valid=false
           fi
           if [[ ! "${ARTIFACT_NAME}" =~ ^[A-Za-z0-9._-]+$ ]]; then
