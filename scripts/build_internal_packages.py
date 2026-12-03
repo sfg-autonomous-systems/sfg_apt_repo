@@ -27,7 +27,7 @@ from pathlib import Path
 from debian_package import (
     InvalidPackageError,
     build_package,
-    package_filename,
+    get_package_filename,
     read_control_file,
 )
 from package_storage import (
@@ -43,7 +43,7 @@ SOURCE_DIRECTORY = REPOSITORY_DIRECTORY / "src"
 BUILD_DIRECTORY = REPOSITORY_DIRECTORY / "build"
 
 
-def source_changed(source_directory: Path, diff_base: str, diff_head: str) -> bool:
+def has_source_changed(source_directory: Path, diff_base: str, diff_head: str) -> bool:
     if not diff_base or not diff_head:
         return False
 
@@ -72,8 +72,8 @@ def build_packages(
         path for path in SOURCE_DIRECTORY.iterdir() if path.is_dir()
     ):
         control = read_control_file(source_directory / "DEBIAN" / "control")
-        release = store.release(SHARED_RELEASE_NAME)
-        filename = package_filename(
+        release = store.get_release(SHARED_RELEASE_NAME)
+        filename = get_package_filename(
             control["Package"], control["Version"], control["Architecture"]
         )
 
@@ -81,13 +81,13 @@ def build_packages(
         check = release.check_package(filename, None)
         if check.exists:
             print(f"Skipping '{filename}': it already exists in '{release.tag}'.")
-            if source_changed(source_directory, diff_base, diff_head):
+            if has_source_changed(source_directory, diff_base, diff_head):
                 print(
                     f"Warning: '{source_directory.relative_to(REPOSITORY_DIRECTORY)}' changed, but "
                     f"'{filename}' already exists. Bump the version to release the changes."
                 )
             continue
-        if message := check.blocking_error():
+        if message := check.get_blocking_error():
             raise ReleaseError(message)
 
         print(f"Building package '{filename}' for '{release.tag}'.")

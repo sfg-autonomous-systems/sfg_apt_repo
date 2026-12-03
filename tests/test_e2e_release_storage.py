@@ -32,7 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-from debian_package import build_package, sha256
+from debian_package import build_package, compute_sha256
 from package_storage import (
     SHARED_RELEASE_NAME,
     GitHubReleaseClient,
@@ -80,11 +80,11 @@ class EndToEndTest:
         return output
 
     def labels(self, release_name: str) -> list[str]:
-        release = self.store.release(release_name)
-        release_id = self.api.release_id(release.tag)
+        release = self.store.get_release(release_name)
+        release_id = self.api.get_release_id(release.tag)
         if release_id is None:
             return []
-        return sorted(asset.label for asset in self.api.assets(release_id))
+        return sorted(asset.label for asset in self.api.list_assets(release_id))
 
     def check(self, description: str, condition: bool, details: str = "") -> None:
         print(f"{'PASS' if condition else 'FAIL'}: {description}")
@@ -121,9 +121,9 @@ class EndToEndTest:
         unlabeled = self.build("e2e-unlabeled", "1.0.0~noble", "a")
 
         upload_packages(self.store, "jammy", [tilde, demo])
-        jammy = self.store.release("jammy")
-        release_id = self.api.release_id(jammy.tag)
-        assets = self.api.assets(release_id) if release_id is not None else []
+        jammy = self.store.get_release("jammy")
+        release_id = self.api.get_release_id(jammy.tag)
+        assets = self.api.list_assets(release_id) if release_id is not None else []
         self.check(
             "Upload creates the release and labels assets with their canonical filename",
             sorted(asset.label for asset in assets)
@@ -138,7 +138,8 @@ class EndToEndTest:
         self.check(
             "Assets have the SHA-256 digest and the uploader of the uploaded file",
             by_label.get("e2e-demo_1.0.0_all.deb") is not None
-            and by_label["e2e-demo_1.0.0_all.deb"].digest == f"sha256:{sha256(demo)}"
+            and by_label["e2e-demo_1.0.0_all.deb"].digest
+            == f"sha256:{compute_sha256(demo)}"
             and by_label["e2e-demo_1.0.0_all.deb"].uploader == self.trusted_uploader,
             str(by_label.get("e2e-demo_1.0.0_all.deb")),
         )
@@ -204,8 +205,10 @@ class EndToEndTest:
         )
         self.check(
             "Downloaded packages match the uploaded files",
-            sha256(packages_directory / "jammy" / "e2e-tilde_1.0.0~jammy_all.deb")
-            == sha256(tilde),
+            compute_sha256(
+                packages_directory / "jammy" / "e2e-tilde_1.0.0~jammy_all.deb"
+            )
+            == compute_sha256(tilde),
         )
         jammy_shared = packages_directory / "jammy" / "e2e-shared_1.0.0_all.deb"
         noble_shared = packages_directory / "noble" / "e2e-shared_1.0.0_all.deb"
@@ -234,7 +237,7 @@ class EndToEndTest:
                 "gh",
                 "release",
                 "upload",
-                self.store.release("noble").tag,
+                self.store.get_release("noble").tag,
                 str(unlabeled),
                 "--repo",
                 self.repository,

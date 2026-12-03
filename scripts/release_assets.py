@@ -61,7 +61,7 @@ def main() -> None:
         elif arguments.command == "download":
             download_packages(store, arguments.packages_directory)
         elif arguments.command == "list-distributions":
-            print("\n".join(store.distributions()))
+            print("\n".join(store.list_distributions()))
     except (ReleaseError, InvalidPackageError) as error:
         print(f"Error: {error}", file=sys.stderr)
         sys.exit(1)

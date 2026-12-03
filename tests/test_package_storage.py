@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import package_storage
-from debian_package import sha256
+from debian_package import compute_sha256
 from package_storage import (
     SHARED_RELEASE_NAME,
     GitHubReleaseAsset,
@@ -30,8 +30,8 @@ from package_storage import (
     ReleaseError,
     add_repository_arguments,
     download_packages,
-    github_release_asset_name,
-    tag_prefix_of_branch,
+    get_github_release_asset_name,
+    get_tag_prefix,
     upload_packages,
     validate_release_name,
 )
@@ -49,13 +49,13 @@ class FakeGitHubReleaseClient(ReleaseApi):
         ] = {}  # tag -> asset name -> (label, content)
         self.uploads = 0
 
-    def release_tags(self) -> list[str]:
+    def list_release_tags(self) -> list[str]:
         return list(self.releases)
 
-    def release_id(self, tag: str) -> int | None:
+    def get_release_id(self, tag: str) -> int | None:
         return list(self.releases).index(tag) if tag in self.releases else None
 
-    def assets(self, release_id: int) -> list[GitHubReleaseAsset]:
+    def list_assets(self, release_id: int) -> list[GitHubReleaseAsset]:
         tag = list(self.releases)[release_id]
         return [
             GitHubReleaseAsset(
@@ -74,7 +74,7 @@ class FakeGitHubReleaseClient(ReleaseApi):
         if tag not in self.releases:
             raise ReleaseError("release not found")
         for filepath, label in files:
-            name = github_release_asset_name(filepath.name)
+            name = get_github_release_asset_name(filepath.name)
             if name in self.releases[tag]:
                 raise ReleaseError(
                     f"asset under the same name already exists: [{name}]"
@@ -119,15 +119,16 @@ class PackageStorageTest(unittest.TestCase):
         return {label for label, _ in self.api.releases.get(tag, {}).values()}
 
     def test_test_branches_use_test_prefix(self) -> None:
-        self.assertEqual(tag_prefix_of_branch("main", "main"), "")
-        self.assertEqual(tag_prefix_of_branch("develop", "develop"), "")
-        self.assertEqual(tag_prefix_of_branch("main", "develop"), "test-")
-        self.assertEqual(tag_prefix_of_branch("feature", "main"), "test-")
-        self.assertEqual(tag_prefix_of_branch("", "main"), "test-")
+        self.assertEqual(get_tag_prefix("main", "main"), "")
+        self.assertEqual(get_tag_prefix("develop", "develop"), "")
+        self.assertEqual(get_tag_prefix("main", "develop"), "test-")
+        self.assertEqual(get_tag_prefix("feature", "main"), "test-")
+        self.assertEqual(get_tag_prefix("", "main"), "test-")
         self.assertEqual(
-            PackageStore(self.api, "", TRUSTED_UPLOADER).release("jammy").tag, "jammy"
+            PackageStore(self.api, "", TRUSTED_UPLOADER).get_release("jammy").tag,
+            "jammy",
         )
-        self.assertEqual(self.store.release("jammy").tag, "test-jammy")
+        self.assertEqual(self.store.get_release("jammy").tag, "test-jammy")
 
     def test_repository_arguments_select_the_releases(self) -> None:
         parser = argparse.ArgumentParser()
@@ -140,12 +141,12 @@ class PackageStorageTest(unittest.TestCase):
         store = PackageStore.from_arguments(
             parser.parse_args([*options, "--branch=develop"])
         )
-        self.assertEqual(store.release("jammy").tag, "jammy")
+        self.assertEqual(store.get_release("jammy").tag, "jammy")
         self.assertEqual(store.trusted_uploader, "uploader[bot]")
         store = PackageStore.from_arguments(
             parser.parse_args([*options, "--branch=main"])
         )
-        self.assertEqual(store.release("jammy").tag, "test-jammy")
+        self.assertEqual(store.get_release("jammy").tag, "test-jammy")
         with self.assertRaisesRegex(ReleaseError, "--trusted-uploader"):
             PackageStore.from_arguments(
                 parser.parse_args(
@@ -163,9 +164,9 @@ class PackageStorageTest(unittest.TestCase):
             "v1.0",
         ):
             self.api.create_release(tag)
-        self.assertEqual(self.store.distributions(), ["jammy", "noble"])
+        self.assertEqual(self.store.list_distributions(), ["jammy", "noble"])
         self.assertEqual(
-            PackageStore(self.api, "", TRUSTED_UPLOADER).distributions(), ["jammy"]
+            PackageStore(self.api, "", TRUSTED_UPLOADER).list_distributions(), ["jammy"]
         )
 
     def test_upload_creates_release_and_labels_with_canonical_name(self) -> None:
@@ -279,8 +280,8 @@ class PackageStorageTest(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            sha256(packages_directory / "noble" / "shared_2.0.0_all.deb"),
-            sha256(shared),
+            compute_sha256(packages_directory / "noble" / "shared_2.0.0_all.deb"),
+            compute_sha256(shared),
         )
 
     def test_download_detects_corrupted_asset(self) -> None:
@@ -294,7 +295,9 @@ class PackageStorageTest(unittest.TestCase):
         upload_packages(self.store, "jammy", [package])
         self.api.uploaders[("test-jammy", "demo_1.0.0_all.deb")] = "someone"
 
-        check = self.store.release("jammy").check_package("demo_1.0.0_all.deb", None)
+        check = self.store.get_release("jammy").check_package(
+            "demo_1.0.0_all.deb", None
+        )
         self.assertEqual(check.status, PackageStatus.UNTRUSTED)
         self.assertEqual(check.uploader, "someone")
         # Even identical content is refused, because the existing asset can't be trusted.
@@ -309,7 +312,7 @@ class PackageStorageTest(unittest.TestCase):
         )
         self.api.uploaders[("test-jammy", "demo_1.0.0.jammy1_all.deb")] = "someone"
 
-        check = self.store.release("jammy").check_package(
+        check = self.store.get_release("jammy").check_package(
             "demo_1.0.0~jammy1_all.deb", None
         )
         self.assertEqual(check.status, PackageStatus.UNTRUSTED)
@@ -328,7 +331,7 @@ class PackageStorageTest(unittest.TestCase):
             b"",
         )
         self.api.uploaders[("test-jammy", "demo_1.0.0_all.deb")] = "tester"
-        check = store.release("jammy").check_package("demo_1.0.0_all.deb", None)
+        check = store.get_release("jammy").check_package("demo_1.0.0_all.deb", None)
         self.assertEqual(check.status, PackageStatus.DIFFERENT)
 
     def test_check_package_without_digest_treats_existing_label_as_different(
@@ -336,13 +339,13 @@ class PackageStorageTest(unittest.TestCase):
     ) -> None:
         upload_packages(self.store, "jammy", [self.build("demo", "1.0.0")])
         self.assertEqual(
-            self.store.release("jammy")
+            self.store.get_release("jammy")
             .check_package("demo_1.0.0_all.deb", None)
             .status,
             PackageStatus.DIFFERENT,
         )
         self.assertEqual(
-            self.store.release("jammy")
+            self.store.get_release("jammy")
             .check_package("demo_2.0.0_all.deb", None)
             .status,
             PackageStatus.NEW,
