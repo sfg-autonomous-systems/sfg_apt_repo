@@ -32,8 +32,9 @@ import subprocess
 import tempfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum, auto
 from pathlib import Path
+from typing import assert_never
 
 from debian_package import InvalidPackageError, canonical_name, sha256
 
@@ -61,7 +62,7 @@ def github_release_asset_name(filename: str) -> str:
     return filename.replace("~", ".").replace(":", ".")
 
 
-class PackageStatus(Enum):
+class PackageStatus(StrEnum):
     """Where a package stands relative to the assets of one release.
 
     The package is identified by its canonical filename, which is stored as the asset label.
@@ -69,21 +70,21 @@ class PackageStatus(Enum):
     """
 
     # Neither the label nor the sanitized asset name exists yet: the package can be uploaded.
-    NEW = "new"
+    NEW = auto()
     # The label exists with the same SHA-256, e.g. on a workflow retry: skip the upload.
-    IDENTICAL = "identical"
+    IDENTICAL = auto()
     # The label exists with different content, e.g. a rebuild of the same version: the version
     # must be bumped, because a published package version must never change.
-    DIFFERENT = "different"
+    DIFFERENT = auto()
     # Another package's label maps to the same sanitized asset name, e.g. "1.0.0~jammy1" and
     # "1.0.0.jammy1": GitHub can't store both, so a different version must be chosen.
-    COLLISION = "collision"
+    COLLISION = auto()
     # An asset with the same sanitized name exists but has no label, so it wasn't uploaded by CI
     # and can't be identified.
-    UNLABELED = "unlabeled"
+    UNLABELED = auto()
     # An asset with this label or sanitized name was uploaded by someone other than the uploader
     # app, e.g. by hand. It must be removed before the package can be uploaded.
-    UNTRUSTED = "untrusted"
+    UNTRUSTED = auto()
 
 
 @dataclass(frozen=True)
@@ -114,28 +115,34 @@ class PackageCheck:
     def blocking_error(self) -> str | None:
         """Return the error message if this result prevents an upload, otherwise None."""
         package, tag = self.package_filename, self.release_tag
-        if self.status == PackageStatus.DIFFERENT:
-            return (
-                f"'{package}' already exists in '{tag}' with different content. "
-                "You must increment the version in your 'DEBIAN/control' file."
-            )
-        if self.status == PackageStatus.COLLISION:
-            return (
-                f"'{package}' collides with '{self.conflicting_asset}' in '{tag}': "
-                f"GitHub stores both as '{github_release_asset_name(package)}'. "
-                "Choose a different version."
-            )
-        if self.status == PackageStatus.UNLABELED:
-            return (
-                f"'{tag}' has the unlabeled asset '{self.conflicting_asset}' with the "
-                f"same name as '{package}'. Assets must only be uploaded by CI."
-            )
-        if self.status == PackageStatus.UNTRUSTED:
-            return (
-                f"'{tag}' has an asset for '{package}' that was uploaded by "
-                f"'{self.uploader}', not by CI. Delete it before uploading."
-            )
-        return None
+        # Exhaustive: a new status fails type checking here, and raises at runtime instead of
+        # silently allowing the upload.
+        match self.status:
+            case PackageStatus.NEW | PackageStatus.IDENTICAL:
+                return None
+            case PackageStatus.DIFFERENT:
+                return (
+                    f"'{package}' already exists in '{tag}' with different content. "
+                    "You must increment the version in your 'DEBIAN/control' file."
+                )
+            case PackageStatus.COLLISION:
+                return (
+                    f"'{package}' collides with '{self.conflicting_asset}' in '{tag}': "
+                    f"GitHub stores both as '{github_release_asset_name(package)}'. "
+                    "Choose a different version."
+                )
+            case PackageStatus.UNLABELED:
+                return (
+                    f"'{tag}' has the unlabeled asset '{self.conflicting_asset}' with the "
+                    f"same name as '{package}'. Assets must only be uploaded by CI."
+                )
+            case PackageStatus.UNTRUSTED:
+                return (
+                    f"'{tag}' has an asset for '{package}' that was uploaded by "
+                    f"'{self.uploader}', not by CI. Delete it before uploading."
+                )
+            case _:
+                assert_never(self.status)
 
 
 class ReleaseApi(ABC):
