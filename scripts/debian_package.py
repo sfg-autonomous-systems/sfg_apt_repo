@@ -11,12 +11,12 @@ class InvalidPackageError(Exception):
     """A Debian package or package tree is invalid. The message is meant for the user."""
 
 
-def package_filename(package: str, version: str, architecture: str) -> str:
+def get_package_filename(package: str, version: str, architecture: str) -> str:
     """Return the canonical filename "<Package>_<Version>_<Architecture>.deb"."""
     return f"{package}_{version}_{architecture}.deb"
 
 
-def control_field(filepath: Path, field: str) -> str:
+def read_control_field(filepath: Path, field: str) -> str:
     """Read a field from the control file of a built Debian package."""
     result = subprocess.run(
         ["dpkg-deb", "--field", str(filepath), field],
@@ -32,14 +32,14 @@ def control_field(filepath: Path, field: str) -> str:
     return result.stdout.strip()
 
 
-def canonical_name(filepath: Path) -> str:
+def get_canonical_name(filepath: Path) -> str:
     """Return the canonical filename of a built Debian package, read from its control file."""
-    fields = [control_field(filepath, field) for field in REQUIRED_FIELDS]
+    fields = [read_control_field(filepath, field) for field in REQUIRED_FIELDS]
     if not all(fields):
         raise InvalidPackageError(
             f"'{filepath}' has no Package, Version or Architecture field."
         )
-    return package_filename(*fields)
+    return get_package_filename(*fields)
 
 
 def read_control_file(control_filepath: Path) -> dict[str, str]:
@@ -49,6 +49,7 @@ def read_control_file(control_filepath: Path) -> dict[str, str]:
     """
     if not control_filepath.is_file():
         raise InvalidPackageError(f"'{control_filepath}' does not exist.")
+
     fields = {}
     for line in control_filepath.read_text().splitlines():
         if line and not line[0].isspace() and ":" in line:
@@ -70,6 +71,6 @@ def build_package(tree: Path, output_filepath: Path) -> None:
     )
 
 
-def sha256(filepath: Path) -> str:
+def compute_sha256(filepath: Path) -> str:
     with open(filepath, "rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()

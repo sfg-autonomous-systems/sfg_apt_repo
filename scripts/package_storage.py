@@ -36,7 +36,7 @@ from enum import StrEnum, auto
 from pathlib import Path
 from typing import assert_never
 
-from debian_package import InvalidPackageError, canonical_name, sha256
+from debian_package import InvalidPackageError, compute_sha256, get_canonical_name
 
 SHARED_RELEASE_NAME = "shared"
 TEST_TAG_PREFIX = "test-"
@@ -57,7 +57,7 @@ class GitHubReleaseAsset:
     uploader: str
 
 
-def github_release_asset_name(filename: str) -> str:
+def get_github_release_asset_name(filename: str) -> str:
     """Return the name GitHub stores for an uploaded filename."""
     return filename.replace("~", ".").replace(":", ".")
 
@@ -112,7 +112,7 @@ class PackageCheck:
         """Whether an asset with the package's label exists, with any content."""
         return self.status in (PackageStatus.IDENTICAL, PackageStatus.DIFFERENT)
 
-    def blocking_error(self) -> str | None:
+    def get_blocking_error(self) -> str | None:
         """Return the error message if this result prevents an upload, otherwise None."""
         package, tag = self.package_filename, self.release_tag
         # Exhaustive: a new status fails type checking here, and raises at runtime instead of
@@ -128,7 +128,7 @@ class PackageCheck:
             case PackageStatus.COLLISION:
                 return (
                     f"'{package}' collides with '{self.conflicting_asset}' in '{tag}': "
-                    f"GitHub stores both as '{github_release_asset_name(package)}'. "
+                    f"GitHub stores both as '{get_github_release_asset_name(package)}'. "
                     "Choose a different version."
                 )
             case PackageStatus.UNLABELED:
@@ -155,15 +155,15 @@ class ReleaseApi(ABC):
     """
 
     @abstractmethod
-    def release_tags(self) -> list[str]:
+    def list_release_tags(self) -> list[str]:
         """Return the tags of all releases."""
 
     @abstractmethod
-    def release_id(self, tag: str) -> int | None:
+    def get_release_id(self, tag: str) -> int | None:
         """Return the ID of a release, or None if it does not exist."""
 
     @abstractmethod
-    def assets(self, release_id: int) -> list[GitHubReleaseAsset]:
+    def list_assets(self, release_id: int) -> list[GitHubReleaseAsset]:
         """Return all assets of a release."""
 
     @abstractmethod
@@ -195,7 +195,7 @@ class GitHubReleaseClient(ReleaseApi):
             )
         return result.stdout
 
-    def release_tags(self) -> list[str]:
+    def list_release_tags(self) -> list[str]:
         output = self._run(
             "release",
             "list",
@@ -208,7 +208,7 @@ class GitHubReleaseClient(ReleaseApi):
         )
         return [release["tagName"] for release in json.loads(output)]
 
-    def release_id(self, tag: str) -> int | None:
+    def get_release_id(self, tag: str) -> int | None:
         """Return the ID of a release, or None if it does not exist."""
         result = subprocess.run(
             ["gh", "api", f"repos/{self.repository}/releases/tags/{tag}"],
@@ -222,7 +222,7 @@ class GitHubReleaseClient(ReleaseApi):
             return None
         raise ReleaseError(f"Could not read release '{tag}': {result.stderr.strip()}")
 
-    def assets(self, release_id: int) -> list[GitHubReleaseAsset]:
+    def list_assets(self, release_id: int) -> list[GitHubReleaseAsset]:
         # With --paginate and --jq, every asset is printed as one JSON object per line.
         output = self._run(
             "api",
@@ -281,7 +281,7 @@ class GitHubReleaseClient(ReleaseApi):
         )
 
 
-def tag_prefix_of_branch(branch: str, production_branch: str) -> str:
+def get_tag_prefix(branch: str, production_branch: str) -> str:
     """Return the tag prefix for a branch: none for the production branch, "test-" otherwise."""
     return "" if branch == production_branch else TEST_TAG_PREFIX
 
@@ -300,12 +300,12 @@ class PackageRelease:
         self.tag = f"{store.tag_prefix}{name}"
         self._assets: list[GitHubReleaseAsset] | None = None
 
-    def assets(self) -> list[GitHubReleaseAsset]:
+    def list_assets(self) -> list[GitHubReleaseAsset]:
         """Return the assets of the release, or an empty list if it does not exist yet."""
         if self._assets is None:
-            release_id = self.store.api.release_id(self.tag)
+            release_id = self.store.api.get_release_id(self.tag)
             self._assets = (
-                [] if release_id is None else self.store.api.assets(release_id)
+                [] if release_id is None else self.store.api.list_assets(release_id)
             )
         return self._assets
 
@@ -315,8 +315,8 @@ class PackageRelease:
         A digest of None means the content is unknown, e.g. before building; an existing label then
         counts as DIFFERENT.
         """
-        assets = self.assets()
-        stored_name = github_release_asset_name(filename)
+        assets = self.list_assets()
+        stored_name = get_github_release_asset_name(filename)
         for asset in assets:
             matches = asset.label == filename or asset.name == stored_name
             if matches and asset.uploader != self.store.trusted_uploader:
@@ -358,7 +358,7 @@ class PackageRelease:
         Creates only the one release this object stands for, e.g. "jammy", "shared" or on test
         branches "test-jammy". A release is created on the first upload of a package to it.
         """
-        if self.store.api.release_id(self.tag) is None:
+        if self.store.api.get_release_id(self.tag) is None:
             print(f"Creating release '{self.tag}'.")
             self.store.api.create_release(self.tag)
             self._assets = None
@@ -373,7 +373,7 @@ class PackageRelease:
     def download(self, directory: Path) -> list[Path]:
         """Download the packages into a directory, named by their labels and verified by digest."""
         directory.mkdir(parents=True, exist_ok=True)
-        assets = [asset for asset in self.assets() if asset.name.endswith(".deb")]
+        assets = [asset for asset in self.list_assets() if asset.name.endswith(".deb")]
         if not assets:
             return []
 
@@ -400,7 +400,7 @@ class PackageRelease:
                         "uploaded by CI."
                     )
                 downloaded_filepath = Path(download_directory) / asset.name
-                if f"sha256:{sha256(downloaded_filepath)}" != asset.digest:
+                if f"sha256:{compute_sha256(downloaded_filepath)}" != asset.digest:
                     raise ReleaseError(
                         f"Asset '{asset.name}' in '{self.tag}' does not match its digest "
                         f"'{asset.digest}'."
@@ -447,23 +447,23 @@ class PackageStore:
                 raise ReleaseError(f"{option} must not be empty.")
         return cls(
             GitHubReleaseClient(arguments.repository),
-            tag_prefix_of_branch(arguments.branch, arguments.production_branch),
+            get_tag_prefix(arguments.branch, arguments.production_branch),
             arguments.trusted_uploader,
         )
 
-    def release(self, name: str) -> PackageRelease:
+    def get_release(self, name: str) -> PackageRelease:
         """Return the release with a name, e.g. "jammy" or "shared". It may not exist yet."""
         validate_release_name(name)
         if name not in self._releases:
             self._releases[name] = PackageRelease(self, name)
         return self._releases[name]
 
-    def distributions(self) -> list[str]:
+    def list_distributions(self) -> list[str]:
         """Return the names of all distribution releases, i.e. every release except "shared"."""
         pattern = re.compile(rf"^{re.escape(self.tag_prefix)}([a-z]+)$")
         names = [
             match.group(1)
-            for match in map(pattern.match, self.api.release_tags())
+            for match in map(pattern.match, self.api.list_release_tags())
             if match
         ]
         return sorted(name for name in names if name != SHARED_RELEASE_NAME)
@@ -516,15 +516,17 @@ def upload_packages(
       - The same package must not be stored both in the shared release and in a distribution
         release, because both are published into the same distribution.
     """
-    release = store.release(release_name)
+    release = store.get_release(release_name)
     if not filepaths:
         raise ReleaseError(f"No packages to upload to '{release.tag}'.")
 
     # Packages of the shared release are published into every distribution and vice versa.
     if release_name == SHARED_RELEASE_NAME:
-        other_releases = [store.release(name) for name in store.distributions()]
+        other_releases = [
+            store.get_release(name) for name in store.list_distributions()
+        ]
     else:
-        other_releases = [store.release(SHARED_RELEASE_NAME)]
+        other_releases = [store.get_release(SHARED_RELEASE_NAME)]
 
     errors: list[str] = []
     seen: dict[str, Path] = {}
@@ -532,7 +534,7 @@ def upload_packages(
 
     for filepath in filepaths:
         try:
-            filename = canonical_name(filepath)
+            filename = get_canonical_name(filepath)
         except InvalidPackageError as error:
             errors.append(str(error))
             continue
@@ -542,7 +544,7 @@ def upload_packages(
             continue
         seen[filename] = filepath
 
-        digest = sha256(filepath)
+        digest = compute_sha256(filepath)
         check = release.check_package(filename, digest)
         if check.status == PackageStatus.IDENTICAL:
             print(
@@ -550,7 +552,7 @@ def upload_packages(
                 "content."
             )
             continue
-        if message := check.blocking_error():
+        if message := check.get_blocking_error():
             errors.append(message)
             continue
 
@@ -562,7 +564,7 @@ def upload_packages(
         if overlapping_tags:
             errors.append(
                 f"'{filename}' already exists in {', '.join(map(repr, overlapping_tags))}. A "
-                f"package must be stored either in '{store.release(SHARED_RELEASE_NAME).tag}' or "
+                f"package must be stored either in '{store.get_release(SHARED_RELEASE_NAME).tag}' or "
                 "in distribution releases, not both."
             )
             continue
@@ -581,7 +583,7 @@ def upload_packages(
         return
 
     release.ensure_exists()
-    asset_count = len(release.assets()) + len(to_upload)
+    asset_count = len(release.list_assets()) + len(to_upload)
     if asset_count > ASSET_LIMIT:
         raise ReleaseError(
             f"'{release.tag}' would exceed GitHub's limit of {ASSET_LIMIT} assets per release. "
@@ -617,7 +619,7 @@ def download_packages(store: PackageStore, packages_directory: Path) -> None:
 
     The shared packages are hard-linked into every distribution directory.
     """
-    distributions = store.distributions()
+    distributions = store.list_distributions()
     if not distributions:
         raise ReleaseError(
             f"No distribution releases found for prefix '{store.tag_prefix}'."
@@ -625,11 +627,11 @@ def download_packages(store: PackageStore, packages_directory: Path) -> None:
 
     if packages_directory.exists():
         shutil.rmtree(packages_directory)
-    shared = store.release(SHARED_RELEASE_NAME)
+    shared = store.get_release(SHARED_RELEASE_NAME)
     with tempfile.TemporaryDirectory(dir=packages_directory.parent) as shared_directory:
         shared_filepaths = shared.download(Path(shared_directory))
         for distribution in distributions:
-            release = store.release(distribution)
+            release = store.get_release(distribution)
             distribution_directory = packages_directory / distribution
             release.download(distribution_directory)
             for shared_filepath in shared_filepaths:
