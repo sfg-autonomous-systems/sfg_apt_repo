@@ -253,7 +253,7 @@ class GitHubReleaseClient(ReleaseApi):
             "--latest=false",
             "--notes",
             f"Debian package storage for '{tag}' of the SFG APT repository. "
-            "Maintained by CI; do not upload or delete assets manually.",
+            "Maintained by CI, do not upload or delete assets manually.",
         )
 
     def upload(self, tag: str, files: list[tuple[Path, str]]) -> None:

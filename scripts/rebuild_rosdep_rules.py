@@ -119,13 +119,13 @@ def main() -> None:
         ]
 
     # Only merge rules from rosdep folder for distros with discovered Debian packages.
-    for ros_distro in rosdep_rules:
+    for ros_distro, rules in rosdep_rules.items():
         custom_rules_path = custom_rules_directory / f"{ros_distro}.yaml"
         if custom_rules_path.is_file():
             with open(custom_rules_path) as file:
                 custom_rules = yaml.safe_load(file) or {}
             try:
-                merge_rules(rosdep_rules[ros_distro], custom_rules)
+                merge_rules(rules, custom_rules)
                 print(
                     f"Merged custom rosdep rules for {ros_distro} from {custom_rules_path}"
                 )
