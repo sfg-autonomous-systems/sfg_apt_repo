@@ -61,8 +61,6 @@ jobs:
             download "packages"
 
       # Provide a stable URL to the latest sfg-apt-source package of each distribution for bootstrapping.
-      # Installed clients only trust the keys in the keyring of that package, so the signing key must be
-      # one of them.
       - name: Verify and Publish Bootstrap Packages
         env:
           SIGNING_KEY_ID: ${{ secrets.GPG_KEY_ID }}
@@ -71,13 +69,12 @@ jobs:
           # Key IDs are suffixes of the fingerprint, so this matches a fingerprint, a long or a short ID.
           signing_key_id=$(echo "${SIGNING_KEY_ID#0x}" | tr '[:lower:]' '[:upper:]')
 
-          # Every distribution directory, the shared packages are already linked into each of them.
+          # Loop over the distributions. The packages of "shared" are already in every distribution.
           for distribution_directory in "./packages/"*/; do
             [ -d "${distribution_directory}" ] || continue
             distribution=$(basename "${distribution_directory}")
 
-            # 1. Find the latest sfg-apt-source package. Compare Debian versions from the control files
-            #    instead of sorting filenames.
+            # 1. Find the latest sfg-apt-source package by Debian version, not by filename.
             latest_package_filepath=""
             latest_version=""
             for package_filepath in "${distribution_directory}"sfg-apt-source_*.deb; do

@@ -83,8 +83,7 @@ jobs:
           private-key: ${{ secrets.SFG_APT_REPO_UPLOADER_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
 
-      # Check out before downloading: checking out into a non-empty workspace would delete the
-      # downloaded packages.
+      # Check out before downloading, a later checkout would delete the downloaded packages.
       - name: Checkout Repository
         uses: actions/checkout@v7
 

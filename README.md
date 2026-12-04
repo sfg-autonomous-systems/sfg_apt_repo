@@ -8,11 +8,11 @@ Follow below steps to install SFG packages on your Ubuntu machine.
 
 ### Add the APT Repository
 
-The `sfg-apt-source` package configures the repository for you: it installs our GPG signing key and the APT source for your Ubuntu release. Download and install it, then update your package lists:
+The `sfg-apt-source` package configures the repository for you. It installs our GPG signing key and the APT source for your Ubuntu release. Download and install it, then update your package lists:
 
 ```bash
-curl -fsSLo /tmp/sfg-apt-source.deb "https://sfg-autonomous-systems.github.io/sfg_apt_repo/sfg-apt-source_$(. /etc/os-release && echo "$UBUNTU_CODENAME").deb"
-sudo apt install -y /tmp/sfg-apt-source.deb && sudo apt update
+curl -fsSLo "/tmp/sfg-apt-source.deb" "https://sfg-autonomous-systems.github.io/sfg_apt_repo/sfg-apt-source_$(. /etc/os-release && echo "$UBUNTU_CODENAME").deb"
+sudo apt install -y "/tmp/sfg-apt-source.deb" && sudo apt update
 ```
 
 The public signing key is also published at [sfg-apt-repo-public.asc](https://sfg-autonomous-systems.github.io/sfg_apt_repo/sfg-apt-repo-public.asc).
@@ -188,19 +188,18 @@ Aptly requires a passphrase-less GPG key to sign the repository automatically du
     ```
    The publish workflow fails if the signing key from `GPG_KEY_ID` isn't in the keyring of the newest `sfg-apt-source` package of every distribution.
 
-#### Rotate the GPG Signing Key
-
-Clients only trust the keys in the keyring shipped by `sfg-apt-source`, so a new key must reach them before it signs the repository. The publish workflow fails if the signing key isn't in the keyring of the newest published `sfg-apt-source` package.
-
-1. Generate a new key as described in [Configure GPG Repository Signing](#configure-gpg-repository-signing), steps 1 and 2.
-2. Ship the old and the new public key. The old public key is taken from the committed keyring:
-    ```bash
-    gpg --import "src/sfg-apt-source/usr/share/keyrings/sfg-apt-repo.gpg"
-    gpg --export <OLD_KEY_ID> <NEW_KEY_ID> >"src/sfg-apt-source/usr/share/keyrings/sfg-apt-repo.gpg"
-    ```
-3. Bump the `Version` in [src/sfg-apt-source/DEBIAN/control](src/sfg-apt-source/DEBIAN/control) and merge. Clients receive the new keyring with `apt upgrade`.
-4. Give users time to upgrade, then replace the `GPG_KEY_ID` and `GPG_PRIVATE_KEY` secrets (steps 3 and 4 above) and run the [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow.
-5. Later, remove the old key from the keyring in another version bump.
+> [!note]
+> **Rotating the signing key**, e.g. if it was compromised: Clients only trust the keys in the keyring shipped by `sfg-apt-source`, so a new key must reach them before it signs the repository. The publish workflow fails if the signing key isn't in the keyring of the newest published `sfg-apt-source` package.
+>
+> 1. Generate a new key as described in steps 1 and 2 above.
+> 2. Ship the old and the new public key. The old public key is taken from the committed keyring:
+>     ```bash
+>     gpg --import "src/sfg-apt-source/usr/share/keyrings/sfg-apt-repo.gpg"
+>     gpg --export <OLD_KEY_ID> <NEW_KEY_ID> >"src/sfg-apt-source/usr/share/keyrings/sfg-apt-repo.gpg"
+>     ```
+> 3. Bump the `Version` in [src/sfg-apt-source/DEBIAN/control](src/sfg-apt-source/DEBIAN/control) and merge. Clients receive the new keyring with `apt upgrade`.
+> 4. Give users time to upgrade, then replace the `GPG_KEY_ID` and `GPG_PRIVATE_KEY` secrets (steps 3 and 4 above) and run the [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow.
+> 5. Later, remove the old key from the keyring in another version bump.
 
 ### Package Storage
 

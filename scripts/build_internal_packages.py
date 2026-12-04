@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Build the internal Debian packages defined in "src/<package>" that are missing from the releases.
 
-Internal packages are owned by this repository, e.g. sfg-apt-source and sfg-rosdep-index. Each
-"src/<package>" directory is a raw dpkg-deb tree with a "DEBIAN/control" file. Files can use the
-@DISTRIBUTION@ placeholder, which is replaced with the distribution codename (e.g. jammy):
+Internal packages are owned by this repository. Each "src/<package>" directory is a raw dpkg-deb tree with a "DEBIAN/control" file. Files can use the @DISTRIBUTION@ placeholder, which is replaced with the distribution codename (e.g. jammy):
 
   - A package that uses the placeholder is built once per distribution with the version suffix
     "~<distribution>" and belongs to that distribution's release.
@@ -44,7 +42,7 @@ from package_storage import (
     upload_packages,
 )
 
-PLACEHOLDER = "@DISTRIBUTION@"
+DISTRIBUTION_PLACEHOLDER = "@DISTRIBUTION@"
 REPOSITORY_DIRECTORY = Path(__file__).resolve().parent.parent
 SOURCE_DIRECTORY = REPOSITORY_DIRECTORY / "src"
 BUILD_DIRECTORY = REPOSITORY_DIRECTORY / "build"
@@ -52,7 +50,7 @@ BUILD_DIRECTORY = REPOSITORY_DIRECTORY / "build"
 
 def uses_placeholder(tree: Path) -> bool:
     return any(
-        PLACEHOLDER.encode() in filepath.read_bytes()
+        DISTRIBUTION_PLACEHOLDER.encode() in filepath.read_bytes()
         for filepath in tree.rglob("*")
         if filepath.is_file()
     )
@@ -60,12 +58,13 @@ def uses_placeholder(tree: Path) -> bool:
 
 def replace_placeholder(tree: Path, distribution: str, version: str) -> None:
     """Replace the placeholder in every file and set the distribution-specific version."""
+    placeholder = DISTRIBUTION_PLACEHOLDER.encode()
     for filepath in tree.rglob("*"):
         if filepath.is_file():
             content = filepath.read_bytes()
-            if PLACEHOLDER.encode() in content:
+            if placeholder in content:
                 filepath.write_bytes(
-                    content.replace(PLACEHOLDER.encode(), distribution.encode())
+                    content.replace(placeholder, distribution.encode())
                 )
 
     control_filepath = tree / "DEBIAN" / "control"

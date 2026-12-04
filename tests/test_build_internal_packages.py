@@ -73,7 +73,7 @@ class BuildInternalPackagesTest(unittest.TestCase):
             package, "./etc/apt/sources.list.d/sfg-apt-repo.sources"
         ).decode()
         self.assertIn("Suites: noble\n", sources)
-        self.assertNotIn(build_internal_packages.PLACEHOLDER, sources)
+        self.assertNotIn(build_internal_packages.DISTRIBUTION_PLACEHOLDER, sources)
 
     def test_preinst_checks_the_distribution(self) -> None:
         built = build_internal_packages.build_packages(self.store)
@@ -89,7 +89,7 @@ class BuildInternalPackagesTest(unittest.TestCase):
         self.assertTrue(preinst.stat().st_mode & 0o111, "preinst must be executable")
         content = preinst.read_text()
         self.assertIn('"${UBUNTU_CODENAME}" != "jammy"', content)
-        self.assertNotIn(build_internal_packages.PLACEHOLDER, content)
+        self.assertNotIn(build_internal_packages.DISTRIBUTION_PLACEHOLDER, content)
 
     def test_keyring_is_shipped_unchanged(self) -> None:
         built = build_internal_packages.build_packages(self.store)

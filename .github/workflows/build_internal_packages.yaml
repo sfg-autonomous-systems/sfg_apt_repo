@@ -48,11 +48,11 @@ jobs:
           fetch-depth: 0
 
       # Builds every "src/<package>" that is missing from its release into "build/<release name>".
-      # Runs with the uploader token upload the built packages. Pull requests compare against the
-      # releases of their target branch.
+      # The branch selects the releases: production for the default branch, "test-" otherwise.
+      # The default branch uploads with the app token. Pull requests only build, reading the
+      # releases of their target branch with the read-only default token.
       - name: Build and Upload Internal Packages
         env:
-          # Runs without the uploader token only read the releases with the default token.
           GH_TOKEN: ${{ steps.generate-token.outputs.token || github.token }}
           BRANCH: ${{ github.base_ref || github.ref_name }}
           REPOSITORY: ${{ github.repository }}
