@@ -6,6 +6,8 @@ on:
     paths: [src/**, scripts/build_internal_packages.py, scripts/package_storage.py, scripts/debian_package.py]
   pull_request:
     paths: [src/**, scripts/build_internal_packages.py, scripts/package_storage.py, scripts/debian_package.py]
+  # Rebuild missing packages by hand, e.g. after a failed run.
+  workflow_dispatch:
 
 # Serialize package uploads with submitted-package processing so both workflows
 # cannot check and update the package releases at the same time.
@@ -26,13 +28,14 @@ jobs:
   build_internal_packages:
     runs-on: ubuntu-24.04
     # The uploader app secrets are environment secrets restricted to the default branch.
-    # Only pushes to the default branch upload packages, so pull requests run without the environment.
-    environment: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && 'apt-repo-uploader' || '' }}
+    # Only pushes and manual runs on the default branch upload packages, so pull requests run
+    # without the environment.
+    environment: ${{ github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch && 'apt-repo-uploader' || '' }}
 
     steps:
       - name: Generate Token
         id: generate-token
-        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ secrets.SFG_APT_REPO_UPLOADER_APP_CLIENT_ID }}
@@ -45,11 +48,11 @@ jobs:
           fetch-depth: 0
 
       # Builds every "src/<package>" that is missing from its release into "build/<release name>".
-      # Only pushes upload the built packages. Pull requests compare against the releases of their
-      # target branch.
+      # The branch selects the releases: production for the default branch, "test-" otherwise.
+      # The default branch uploads with the app token. Pull requests only build, reading the
+      # releases of their target branch with the read-only default token.
       - name: Build and Upload Internal Packages
         env:
-          # Pull requests only read the releases, so they fall back to the default token.
           GH_TOKEN: ${{ steps.generate-token.outputs.token || github.token }}
           BRANCH: ${{ github.base_ref || github.ref_name }}
           REPOSITORY: ${{ github.repository }}
@@ -62,7 +65,7 @@ jobs:
             --production-branch "${PRODUCTION_BRANCH}" --trusted-uploader "${TRUSTED_UPLOADER}"
             --diff-base "${DIFF_BASE}" --diff-head "${DIFF_HEAD}"
           )
-          if [ "${{ github.event_name }}" = "push" ]; then
+          if [ "${{ steps.generate-token.outcome }}" = "success" ]; then
             arguments+=(--upload)
           fi
           "scripts/build_internal_packages.py" "${arguments[@]}"

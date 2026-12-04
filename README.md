@@ -8,18 +8,14 @@ Follow below steps to install SFG packages on your Ubuntu machine.
 
 ### Add the APT Repository
 
-To install software from this repository, you need to add our public GPG key and configure APT to pull from our GitHub Pages site:
+The `sfg-apt-source` package configures the repository for you. It installs our GPG signing key and the APT source for your Ubuntu release. Download and install it, then update your package lists:
 
 ```bash
-# Install prerequisites.
-sudo apt update && sudo apt install -y curl gpg
-# Add the GPG signing key.
-curl -fsSL "https://sfg-autonomous-systems.github.io/sfg_apt_repo/sfg-apt-repo-public.gpg" | sudo gpg --dearmor -o "/usr/share/keyrings/sfg-apt-repo.gpg"
-# Add the APT repository.
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/sfg-apt-repo.gpg] https://sfg-autonomous-systems.github.io/sfg_apt_repo $(. /etc/os-release && echo "$VERSION_CODENAME") main" | sudo tee "/etc/apt/sources.list.d/sfg-apt-repo.list"
-# Update package lists.
-sudo apt update
+curl -fsSLo "/tmp/sfg-apt-source.deb" "https://sfg-autonomous-systems.github.io/sfg_apt_repo/sfg-apt-source_$(. /etc/os-release && echo "$UBUNTU_CODENAME").deb"
+sudo apt install -y "/tmp/sfg-apt-source.deb" && sudo apt update
 ```
+
+The public signing key is also published at [sfg-apt-repo-public.asc](https://sfg-autonomous-systems.github.io/sfg_apt_repo/sfg-apt-repo-public.asc).
 
 ### Configure `rosdep`
 
@@ -186,6 +182,24 @@ Aptly requires a passphrase-less GPG key to sign the repository automatically du
     | ----------------- | ------------------------ |
     | `GPG_KEY_ID`      | The 16-character key ID. |
     | `GPG_PRIVATE_KEY` | The GPG private key.     |
+5. Add the public key to the keyring shipped by `sfg-apt-source`, then bump the `Version` in [src/sfg-apt-source/DEBIAN/control](src/sfg-apt-source/DEBIAN/control):
+    ```bash
+    gpg --export <YOUR_KEY_ID> >"src/sfg-apt-source/usr/share/keyrings/sfg-apt-repo.gpg"
+    ```
+   The publish workflow fails if the signing key from `GPG_KEY_ID` isn't in the keyring of the newest `sfg-apt-source` package of every distribution.
+
+> [!note]
+> **Rotating the signing key**, e.g. if it was compromised: Clients only trust the keys in the keyring shipped by `sfg-apt-source`, so a new key must reach them before it signs the repository. The publish workflow fails if the signing key isn't in the keyring of the newest published `sfg-apt-source` package.
+>
+> 1. Generate a new key as described in steps 1 and 2 above.
+> 2. Ship the old and the new public key. The old public key is taken from the committed keyring:
+>     ```bash
+>     gpg --import "src/sfg-apt-source/usr/share/keyrings/sfg-apt-repo.gpg"
+>     gpg --export <OLD_KEY_ID> <NEW_KEY_ID> >"src/sfg-apt-source/usr/share/keyrings/sfg-apt-repo.gpg"
+>     ```
+> 3. Bump the `Version` in [src/sfg-apt-source/DEBIAN/control](src/sfg-apt-source/DEBIAN/control) and merge. Clients receive the new keyring with `apt upgrade`.
+> 4. Give users time to upgrade, then replace the `GPG_KEY_ID` and `GPG_PRIVATE_KEY` secrets (steps 3 and 4 above) and run the [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow.
+> 5. Later, remove the old key from the keyring in another version bump.
 
 ### Package Storage
 
@@ -218,4 +232,6 @@ Keep **Settings** > **General** > **Releases** > **Enable release immutability**
 
 ### Internal Packages
 
-Internal packages such as `sfg-rosdep-index` are defined in `src/<package>` as raw `dpkg-deb` trees. The [build internal packages workflow](.github/workflows/build_internal_packages.yaml) uploads every version that isn't stored yet, so to release a change, bump `Version` in `DEBIAN/control`.
+Internal packages such as `sfg-apt-source` and `sfg-rosdep-index` are defined in `src/<package>` as raw `dpkg-deb` trees. The [build internal packages workflow](.github/workflows/build_internal_packages.yaml) uploads every version that isn't stored yet, so to release a change, bump `Version` in `DEBIAN/control`. To rebuild missing packages by hand, run that workflow manually.
+
+Files can contain the placeholder `@DISTRIBUTION@`, which is replaced with the Ubuntu codename, e.g. `jammy`. A package that uses it is built once per distribution with the version suffix `~<distribution>`, e.g. `sfg-apt-source_1.0.0~jammy_all.deb`, and stored in that distribution's release. A package without it is stored once in the `shared` release. A new distribution gets its packages with its first submitted package: the [process submitted package(s) workflow](.github/workflows/process_submitted_packages.yaml) builds every missing internal package after each upload. The [publish package(s) workflow](.github/workflows/publish_packages.yaml) also serves the latest `sfg-apt-source` package of each distribution at the stable URL `sfg-apt-source_<distribution>.deb`.
