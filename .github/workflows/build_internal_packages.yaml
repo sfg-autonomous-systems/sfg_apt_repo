@@ -48,7 +48,7 @@ jobs:
           fetch-depth: 0
 
       # Builds every "src/<package>" that is missing from its release into "build/<release name>".
-      # The branch selects the releases: production for the default branch, "test-" otherwise.
+      # The branch selects the releases: Production for the default branch, "test-" otherwise.
       # The default branch uploads with the app token. Pull requests only build, reading the
       # releases of their target branch with the read-only default token.
       - name: Build and Upload Internal Packages
