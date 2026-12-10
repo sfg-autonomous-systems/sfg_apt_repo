@@ -17,9 +17,9 @@ sudo apt install -y "/tmp/sfg-apt-source.deb" && sudo apt update
 
 The public signing key is also published at [sfg-apt-repo-public.asc](https://sfg-autonomous-systems.github.io/sfg_apt_repo/sfg-apt-repo-public.asc).
 
-### Configure `rosdep`
+### Configure rosdep
 
-If you are developing ROS packages that depend on custom SFG packages, you need to tell `rosdep` where to find our custom dependency rules. We provide a helper package that automatically configures this for you. Run the following commands to install the index and update your local `rosdep` cache:
+If you are developing ROS packages that depend on custom SFG packages, you need to tell rosdep where to find our custom dependency rules. We provide a helper package that automatically configures this for you. Run the following commands to install the index and update your local rosdep cache:
 
 ```bash
 # Install the custom rosdep index.
