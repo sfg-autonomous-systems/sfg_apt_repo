@@ -49,7 +49,8 @@ jobs:
       - name: Create Static Files Directory
         run: rm -rf "github-pages" && mkdir -p "github-pages"
 
-      # Recreate packages/<distribution>/ from the releases. Shared packages are added to every distribution.
+      # Recreate packages/<distribution>/ from the releases of the distributions in "distributions.txt".
+      # Shared packages are added to every distribution. Fails if one of the releases is missing.
       # The branch selects the releases: The default branch uses the production releases, others the test ones.
       - name: Download Packages
         env:
@@ -60,7 +61,7 @@ jobs:
         run: |
           "scripts/release_assets.py" --repository "${REPOSITORY}" --branch "${BRANCH}" \
             --production-branch "${PRODUCTION_BRANCH}" --trusted-uploader "${TRUSTED_UPLOADER}" \
-            download "packages"
+            download --distributions "distributions.txt" "packages"
 
       # Provide a stable URL to the latest sfg-apt-source package of each distribution for bootstrapping.
       - name: Verify and Publish Bootstrap Packages

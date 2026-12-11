@@ -3,9 +3,9 @@ name: Build Internal Packages
 on:
   push:
     branches: [main]
-    paths: [src/**, scripts/build_internal_packages.py, scripts/package_storage.py, scripts/debian_package.py]
+    paths: [src/**, distributions.txt, scripts/build_internal_packages.py, scripts/package_storage.py, scripts/debian_package.py]
   pull_request:
-    paths: [src/**, scripts/build_internal_packages.py, scripts/package_storage.py, scripts/debian_package.py]
+    paths: [src/**, distributions.txt, scripts/build_internal_packages.py, scripts/package_storage.py, scripts/debian_package.py]
   # Rebuild missing packages by hand, e.g. after a failed run.
   workflow_dispatch:
 
@@ -51,6 +51,8 @@ jobs:
       # The branch selects the releases: Production for the default branch, "test-" otherwise.
       # The default branch uploads with the app token. Pull requests only build, reading the
       # releases of their target branch with the read-only default token.
+      # A push to the default branch also creates the releases of distributions it adds to
+      # "distributions.txt", and fails if any other release is missing.
       - name: Build and Upload Internal Packages
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token || github.token }}

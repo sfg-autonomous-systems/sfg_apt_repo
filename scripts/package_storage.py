@@ -352,16 +352,14 @@ class PackageRelease:
 
         return PackageCheck(PackageStatus.NEW, self.tag, filename)
 
-    def ensure_exists(self) -> None:
-        """Create this release on GitHub if it does not exist yet, so assets can be added.
+    def exists(self) -> bool:
+        return self.store.api.get_release_id(self.tag) is not None
 
-        Creates only the one release this object stands for, e.g. "jammy", "shared" or on test
-        branches "test-jammy". A release is created on the first upload of a package to it.
-        """
-        if self.store.api.get_release_id(self.tag) is None:
-            print(f"Creating release '{self.tag}'.")
-            self.store.api.create_release(self.tag)
-            self._assets = None
+    def create(self) -> None:
+        """Create this release on GitHub. Only ensure_releases_exist() decides when to do that."""
+        print(f"Creating release '{self.tag}'.")
+        self.store.api.create_release(self.tag)
+        self._assets = None
 
     def upload(self, files: list[tuple[Path, str]]) -> None:
         """Upload files with labels. Never overwrites existing assets."""
@@ -515,6 +513,8 @@ def upload_packages(
       - A different package with the same asset name after GitHub sanitization fails.
       - The same package must not be stored both in the shared release and in a distribution
         release, because both are published into the same distribution.
+
+    The release must exist, see ensure_releases_exist().
     """
     release = store.get_release(release_name)
     if not filepaths:
@@ -582,7 +582,6 @@ def upload_packages(
         print(f"No new packages to upload to '{release.tag}'.")
         return
 
-    release.ensure_exists()
     asset_count = len(release.list_assets()) + len(to_upload)
     if asset_count > ASSET_LIMIT:
         raise ReleaseError(
@@ -614,20 +613,102 @@ def upload_packages(
         )
 
 
-def download_packages(store: PackageStore, packages_directory: Path) -> None:
-    """Recreate packages/<distribution>/ from the releases of the store.
+def parse_distributions(content: str) -> list[str]:
+    """Return the distributions in the content of "distributions.txt".
 
-    The shared packages are hard-linked into every distribution directory.
+    One distribution per line; empty lines and lines starting with "#" are ignored. "shared" is not
+    a distribution and must not be listed.
     """
-    distributions = store.list_distributions()
-    if not distributions:
-        raise ReleaseError(
-            f"No distribution releases found for prefix '{store.tag_prefix}'."
-        )
+    distributions: list[str] = []
+    for line in content.splitlines():
+        name = line.strip()
+        if not name or name.startswith("#"):
+            continue
+        validate_release_name(name)
+        if name == SHARED_RELEASE_NAME:
+            raise ReleaseError(
+                f"'{SHARED_RELEASE_NAME}' is not a distribution and must not be listed."
+            )
+        if name not in distributions:
+            distributions.append(name)
+    return distributions
 
+
+def read_distributions(filepath: Path) -> list[str]:
+    """Return the distributions listed in a file, see parse_distributions()."""
+    distributions = parse_distributions(filepath.read_text())
+    if not distributions:
+        raise ReleaseError(f"'{filepath}' lists no distributions.")
+    return distributions
+
+
+def list_missing_releases(
+    store: PackageStore, distributions: list[str]
+) -> list[PackageRelease]:
+    """Return the required releases that don't exist: "shared" and one per listed distribution."""
+    releases = [
+        store.get_release(name) for name in (SHARED_RELEASE_NAME, *distributions)
+    ]
+    return [release for release in releases if not release.exists()]
+
+
+def get_missing_releases_error(releases: list[PackageRelease]) -> ReleaseError:
+    tags = ", ".join(f"'{release.tag}'" for release in releases)
+    return ReleaseError(
+        f"Missing release(s): {tags}. Nothing was uploaded or published.\n"
+        "  - If a distribution was just added to 'distributions.txt', wait for the 'Build Internal "
+        "Packages' run of that push, or re-run it if it failed.\n"
+        "  - If a release was deleted, see 'Restore a Deleted Release' in the README."
+    )
+
+
+def ensure_releases_exist(
+    store: PackageStore,
+    distributions: list[str],
+    new_distributions: list[str] | None = None,
+) -> None:
+    """Create the releases of new distributions, and fail if any other required release is missing.
+
+    A missing release of any other distribution was deleted. Recreating it would hide that, and the
+    next publish would silently drop its packages. Test releases hold nothing worth protecting, so
+    they are always created.
+    """
+    missing = list_missing_releases(store, distributions)
+    if store.tag_prefix != TEST_TAG_PREFIX:
+        deleted = [
+            release
+            for release in missing
+            if release.name not in (new_distributions or [])
+        ]
+        if deleted:
+            raise get_missing_releases_error(deleted)
+
+    for release in missing:
+        release.create()
+
+
+def download_packages(
+    store: PackageStore, packages_directory: Path, distributions: list[str]
+) -> None:
+    """Recreate packages/<distribution>/ from the releases of the listed distributions.
+
+    The shared packages are hard-linked into every distribution directory. Fails if a required
+    release is missing, instead of silently dropping its packages. Releases of distributions that
+    are not listed are skipped.
+    """
+    if missing := list_missing_releases(store, distributions):
+        raise get_missing_releases_error(missing)
+
+    for name in store.list_distributions():
+        if name not in distributions:
+            print(
+                f"Skipping release '{store.get_release(name).tag}': '{name}' is not a listed "
+                "distribution."
+            )
+
+    shared = store.get_release(SHARED_RELEASE_NAME)
     if packages_directory.exists():
         shutil.rmtree(packages_directory)
-    shared = store.get_release(SHARED_RELEASE_NAME)
     with tempfile.TemporaryDirectory(dir=packages_directory.parent) as shared_directory:
         shared_filepaths = shared.download(Path(shared_directory))
         for distribution in distributions:

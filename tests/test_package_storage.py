@@ -29,8 +29,10 @@ from package_storage import (
     ReleaseError,
     add_repository_arguments,
     download_packages,
+    ensure_releases_exist,
     get_github_release_asset_name,
     get_tag_prefix,
+    read_distributions,
     upload_packages,
     validate_release_name,
 )
@@ -93,6 +95,8 @@ class PackageStorageTest(unittest.TestCase):
         self.directory = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.directory)
         self.api = FakeGitHubReleaseClient()
+        for tag in ("test-shared", "test-jammy", "test-noble"):
+            self.api.create_release(tag)
         self.store = PackageStore(self.api, "test-", TRUSTED_UPLOADER)
 
     def build(self, package: str, version: str, description: str = "test") -> Path:
@@ -110,6 +114,11 @@ class PackageStorageTest(unittest.TestCase):
             capture_output=True,
         )
         return output
+
+    def download(self) -> Path:
+        packages_directory = self.directory / "packages"
+        download_packages(self.store, packages_directory, ["jammy", "noble"])
+        return packages_directory
 
     def labels(self, tag: str) -> set[str]:
         return {label for label, _ in self.api.releases.get(tag, {}).values()}
@@ -165,7 +174,7 @@ class PackageStorageTest(unittest.TestCase):
             PackageStore(self.api, "", TRUSTED_UPLOADER).list_distributions(), ["jammy"]
         )
 
-    def test_upload_creates_release_and_labels_with_canonical_name(self) -> None:
+    def test_upload_labels_with_canonical_name(self) -> None:
         package = self.build("demo", "1.0.0~jammy1")
         upload_packages(self.store, "jammy", [package])
         self.assertEqual(self.labels("test-jammy"), {"demo_1.0.0~jammy1_all.deb"})
@@ -260,8 +269,7 @@ class PackageStorageTest(unittest.TestCase):
         shared = self.build("shared", "2.0.0")
         upload_packages(self.store, SHARED_RELEASE_NAME, [shared])
 
-        packages_directory = self.directory / "packages"
-        download_packages(self.store, packages_directory)
+        packages_directory = self.download()
 
         self.assertEqual(
             sorted(
@@ -280,11 +288,70 @@ class PackageStorageTest(unittest.TestCase):
             compute_sha256(shared),
         )
 
+    def test_download_fails_if_any_required_release_is_missing(self) -> None:
+        for tag in ("test-shared", "test-jammy", "test-noble"):
+            with self.subTest(tag=tag):
+                assets = self.api.releases.pop(tag)
+                with self.assertRaisesRegex(ReleaseError, f"Missing.*'{tag}'"):
+                    self.download()
+                self.api.releases[tag] = assets
+
+    def test_download_skips_unlisted_distributions(self) -> None:
+        self.api.create_release("test-focal")
+        upload_packages(self.store, "focal", [self.build("old", "1.0.0")])
+        packages_directory = self.download()
+        self.assertEqual(
+            sorted(path.name for path in packages_directory.iterdir()),
+            ["jammy", "noble"],
+        )
+
+    def test_upload_does_not_create_the_release(self) -> None:
+        with self.assertRaises(ReleaseError):
+            upload_packages(self.store, "focal", [self.build("demo", "1.0.0")])
+        self.assertNotIn("test-focal", self.api.releases)
+
+    def test_only_releases_of_new_distributions_are_created(self) -> None:
+        store = PackageStore(self.api, "", TRUSTED_UPLOADER)
+        for tag in ("shared", "jammy"):
+            self.api.create_release(tag)
+        ensure_releases_exist(store, ["jammy", "noble"], ["noble"])
+        self.assertIn("noble", self.api.releases)
+
+        # "jammy" was deleted: nothing is created, not even the release of the new distribution.
+        del self.api.releases["jammy"]
+        with self.assertRaisesRegex(ReleaseError, r"Missing release\(s\): 'jammy'\."):
+            ensure_releases_exist(store, ["jammy", "noble", "resolute"], ["resolute"])
+        self.assertNotIn("jammy", self.api.releases)
+        self.assertNotIn("resolute", self.api.releases)
+
+    def test_deleted_shared_release_is_not_recreated(self) -> None:
+        store = PackageStore(self.api, "", TRUSTED_UPLOADER)
+        with self.assertRaisesRegex(ReleaseError, r"Missing release\(s\): 'shared'\."):
+            ensure_releases_exist(store, ["jammy"], ["jammy"])
+
+    def test_missing_test_releases_are_always_created(self) -> None:
+        self.api.releases.clear()
+        ensure_releases_exist(self.store, ["jammy"])
+        self.assertEqual(set(self.api.releases), {"test-shared", "test-jammy"})
+
+    def test_read_distributions(self) -> None:
+        filepath = self.directory / "distributions.txt"
+        filepath.write_text("# Comment\n\njammy\n  noble  \njammy\n")
+        self.assertEqual(read_distributions(filepath), ["jammy", "noble"])
+        for invalid in ("shared\n", "Jammy\n", "jammy noble\n", "# Comment\n"):
+            filepath.write_text(invalid)
+            with self.assertRaises(ReleaseError):
+                read_distributions(filepath)
+
+    def test_distributions_file_of_this_repository_is_valid(self) -> None:
+        filepath = Path(__file__).resolve().parent.parent / "distributions.txt"
+        self.assertIn("noble", read_distributions(filepath))
+
     def test_download_detects_corrupted_asset(self) -> None:
         upload_packages(self.store, "jammy", [self.build("demo", "1.0.0")])
         self.api.corrupted_assets.add("demo_1.0.0_all.deb")
-        with self.assertRaises(ReleaseError):
-            download_packages(self.store, self.directory / "packages")
+        with self.assertRaisesRegex(ReleaseError, "digest"):
+            self.download()
 
     def test_manually_uploaded_asset_blocks_upload(self) -> None:
         package = self.build("demo", "1.0.0")
@@ -316,8 +383,8 @@ class PackageStorageTest(unittest.TestCase):
     def test_download_refuses_manually_uploaded_asset(self) -> None:
         upload_packages(self.store, "jammy", [self.build("demo", "1.0.0")])
         self.api.uploaders[("test-jammy", "demo_1.0.0_all.deb")] = "someone"
-        with self.assertRaises(ReleaseError):
-            download_packages(self.store, self.directory / "packages")
+        with self.assertRaisesRegex(ReleaseError, "not uploaded by"):
+            self.download()
 
     def test_trusted_uploader_can_be_configured(self) -> None:
         store = PackageStore(self.api, "test-", "tester")

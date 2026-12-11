@@ -3,9 +3,9 @@ name: Run Tests
 on:
   push:
     branches: [main]
-    paths: [scripts/**, tests/**]
+    paths: [distributions.txt, scripts/**, tests/**]
   pull_request:
-    paths: [scripts/**, tests/**]
+    paths: [distributions.txt, scripts/**, tests/**]
 
 permissions:
   contents: read
