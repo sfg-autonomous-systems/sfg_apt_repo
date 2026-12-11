@@ -26,7 +26,7 @@ on:
 concurrency:
   cancel-in-progress: false
   queue: max
-  group: apt-commit-queue
+  group: apt-release-upload-queue
 
 env:
   # Only release assets uploaded by this login are trusted. GitHub shows uploads made with a GitHub
