@@ -201,6 +201,69 @@ Aptly requires a passphrase-less GPG key to sign the repository automatically du
 > 4. Give users time to upgrade, then replace the `GPG_KEY_ID` and `GPG_PRIVATE_KEY` secrets (steps 3 and 4 above) and run the [Publish Package(s)](.github/workflows/publish_packages.yaml) workflow.
 > 5. Later, remove the old key from the keyring in another version bump.
 
+### Workflow Overview
+
+Packages reach the live site in two steps: two workflows upload them to the releases, then one workflow rebuilds the whole site from the releases.
+
+```mermaid
+%%{init: {"flowchart": {"defaultRenderer": "elk"}}}%%
+
+flowchart LR
+    classDef component fill:transparent,stroke:#6e7681,stroke-width:2px;
+    classDef external fill:transparent,stroke:#adb1b2,stroke-width:2px,stroke-dasharray: 5 5;
+    classDef workflow fill:transparent,stroke:#ffd00b,stroke-width:2px;
+
+    Developer(["<b>Developer's Pipeline</b><br/>submits packages"]):::external
+    Push(["<b>Push to main</b><br/>changes src/ or distributions.txt"]):::external
+    Process[["<b>Process Submitted Package(s)</b><br/>checks and uploads the packages"]]:::workflow
+    Build[["<b>Build Internal Packages</b><br/>uploads missing internal packages and<br/>creates releases of new distributions"]]:::workflow
+    Releases[("<b>GitHub Releases</b><br/>shared, jammy, noble, ...")]:::component
+    Publish[["<b>Publish Package(s)</b><br/>rebuilds and signs the APT repository"]]:::workflow
+    Site(["<b>Live Site</b><br/>GitHub Pages"]):::component
+
+    Developer --> Process
+    Push --> Build
+    Process -->|uploads| Releases
+    Build -->|uploads| Releases
+    Process -.->|starts on success| Publish
+    Build -.->|starts on success| Publish
+    Releases -->|all packages| Publish
+    Publish --> Site
+
+    linkStyle default stroke:#adb1b2,stroke-width:2px;
+    linkStyle 4,5 stroke:#adb1b2,stroke-width:2px,stroke-dasharray: 5 5;
+```
+
+*Dashed: trigger · Yellow: workflow · Cylinder: package storage*
+
+On the default branch, all three workflows check that the `shared` release and the release of every distribution in [distributions.txt](distributions.txt) exist:
+
+```mermaid
+%%{init: {"flowchart": {"defaultRenderer": "elk"}}}%%
+
+flowchart LR
+    classDef component fill:transparent,stroke:#6e7681,stroke-width:2px;
+    classDef workflow fill:transparent,stroke:#ffd00b,stroke-width:2px;
+
+    Check{"Does every<br/>release exist?"}:::component
+    Reason{"Why is it missing?"}:::component
+    Create[["<b>Build Internal Packages</b><br/>creates the release"]]:::workflow
+    Continue(["<b>Continue</b>"]):::component
+    Fail(["<b>Fail</b><br/>the live site stays unchanged"]):::component
+
+    Check -->|yes| Continue
+    Check -->|no| Reason
+    Reason -->|"distribution was just added<br/>to distributions.txt"| Create
+    Reason -->|release was deleted| Fail
+    Create --> Continue
+
+    linkStyle default stroke:#adb1b2,stroke-width:2px;
+```
+
+Only Build Internal Packages creates releases. The other two workflows fail until it has created the release of a new distribution.
+
+See [Package Storage](#package-storage) for the details and [Restore a Deleted Release](#restore-a-deleted-release) if a release was deleted.
+
 ### Package Storage
 
 Debian packages are stored as assets of these GitHub releases:
