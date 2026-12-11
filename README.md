@@ -210,7 +210,13 @@ Debian packages are stored as assets of these GitHub releases:
 | `shared`              | Packages that are installable on every distribution, stored once | every distribution     |
 | `jammy`, `noble`, ... | Packages built for one Ubuntu distribution                       | that distribution only |
 
-The [publish package(s) workflow](.github/workflows/publish_packages.yaml) downloads all releases and rebuilds the APT repository on GitHub Pages from them. To add a new distribution, add it to the allowed distributions in [process submitted package(s) workflow](.github/workflows/process_submitted_packages.yaml). Its first submitted package then creates its release, and it also gets every package of the `shared` release.
+The distributions are listed in [distributions.txt](distributions.txt). Packages can only be submitted for these distributions or for `shared`. The [publish package(s) workflow](.github/workflows/publish_packages.yaml) downloads the releases of these distributions and of `shared`, and rebuilds the APT repository on GitHub Pages from them.
+
+- **Add a distribution:** Add it to `distributions.txt` and merge. The [build internal packages workflow](.github/workflows/build_internal_packages.yaml) then creates its release with the internal packages, and it also gets every package of the `shared` release.
+- **Remove a distribution:** Remove it from `distributions.txt` and merge. The next publish drops it. Its release is kept but no longer published. Delete it by hand once it is no longer needed.
+- **Remove a package:** Delete its asset from the release by hand and run the publish package(s) workflow. Internal packages are built again if their current version is missing.
+
+The `shared` release and the release of every listed distribution must exist. If one is missing, submitting, building on the default branch and publishing fail, and the live site stays unchanged. A deleted release is never recreated automatically, because the next publish would then silently drop its packages. Deleting a single asset is not detected, as this is how packages are removed on purpose.
 
 Every upload is checked before anything is uploaded, see [scripts/package_storage.py](scripts/package_storage.py):
 
@@ -220,7 +226,7 @@ Every upload is checked before anything is uploaded, see [scripts/package_storag
 - GitHub replaces `~` and `:` in asset names with `.`. Each asset's label therefore holds the exact filename `<Package>_<Version>_<Architecture>.deb`. Two versions that only differ in these characters, e.g. `1.0.0~jammy1` and `1.0.0.jammy1`, can't both be stored.
 
 > [!note]
-> Workflow runs on branches other than the default branch use separate releases with the `test-` prefix, e.g. `test-jammy`, and never touch the production releases.
+> Workflow runs on branches other than the default branch use separate releases with the `test-` prefix, e.g. `test-jammy`, and never touch the production releases. Missing test releases are created automatically.
 
 #### Protect the Package Releases
 
@@ -230,8 +236,24 @@ GitHub has no per-release permissions: everyone with write access to this reposi
 
 Keep **Settings** > **General** > **Releases** > **Enable release immutability** disabled. The releases are updated with new assets over time.
 
+#### Restore a Deleted Release
+
+1. Create an empty, published release by hand with the same tag, e.g. `jammy`. Don't upload packages to it, because assets that were not uploaded by the app are rejected.
+2. Run the [build internal packages workflow](.github/workflows/build_internal_packages.yaml) by hand on the default branch to add the internal packages. The publish that follows replaces the live site, so packages that are not resubmitted yet are missing from it until step 3 is done.
+3. Submit the other packages again through their pipelines.
+
+#### Test the Workflows on a Branch
+
+Test runs use the `test-` releases and never deploy to the live site. The uploader app's secrets are only available on the default branch, so a test branch uses the workflow's own token instead. Add these changes in a temporary commit and drop it before merging:
+
+1. In the build internal packages and process submitted package(s) workflows, set the permission `contents: write`, remove the `environment` and the `Generate Token` step, and use `github.token` instead of its output. In the build internal packages workflow, also add the branch to the `push` trigger and always pass `--upload`.
+2. In these two and the publish package(s) workflow, set `TRUSTED_UPLOADER` to `github-actions[bot]`.
+3. To test a submission, add `--ref "<branch>"` to `gh workflow run` in the [submit packages action](.github/actions/submit_packages/action.yaml) and use the action from that branch in the submitting repository. The workflow's own token can only read artifacts of public repositories. If the submitting branch is not protected, also exempt it in the `Verify Artifact Origin` step.
+
+The publish package(s) workflow only starts automatically for the default branch. Run it by hand and select the test branch. Delete the `test-` releases and their tags afterwards.
+
 ### Internal Packages
 
 Internal packages such as `sfg-apt-source` and `sfg-rosdep-index` are defined in `src/<package>` as raw `dpkg-deb` trees. The [build internal packages workflow](.github/workflows/build_internal_packages.yaml) uploads every version that isn't stored yet, so to release a change, bump `Version` in `DEBIAN/control`. To rebuild missing packages by hand, run that workflow manually.
 
-Files can contain the placeholder `@DISTRIBUTION@`, which is replaced with the Ubuntu codename, e.g. `jammy`. A package that uses it is built once per distribution with the version suffix `~<distribution>`, e.g. `sfg-apt-source_1.0.0~jammy_all.deb`, and stored in that distribution's release. A package without it is stored once in the `shared` release. A new distribution gets its packages with its first submitted package: the [process submitted package(s) workflow](.github/workflows/process_submitted_packages.yaml) builds every missing internal package after each upload. The [publish package(s) workflow](.github/workflows/publish_packages.yaml) also serves the latest `sfg-apt-source` package of each distribution at the stable URL `sfg-apt-source_<distribution>.deb`.
+Files can contain the placeholder `@DISTRIBUTION@`, which is replaced with the Ubuntu codename, e.g. `jammy`. A package that uses it is built once per distribution with the version suffix `~<distribution>`, e.g. `sfg-apt-source_1.0.0~jammy_all.deb`, and stored in that distribution's release. A package without it is stored once in the `shared` release. A new distribution gets its packages when it is added to [distributions.txt](distributions.txt), see [Package Storage](#package-storage). The [publish package(s) workflow](.github/workflows/publish_packages.yaml) also serves the latest `sfg-apt-source` package of each distribution at the stable URL `sfg-apt-source_<distribution>.deb`.

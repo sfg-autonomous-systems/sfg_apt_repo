@@ -40,6 +40,11 @@ jobs:
     environment: apt-repo-uploader
 
     steps:
+      # Validating the inputs needs "distributions.txt". Check out before downloading,
+      # a later checkout would delete the downloaded packages.
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
       # The submitter App key is an org secret, so anyone holding it can dispatch this
       # workflow with arbitrary inputs. Validate them before generating any token, and pass
       # them to later steps only through environment variables, never via shell interpolation.
@@ -59,10 +64,12 @@ jobs:
             echo "Error: Invalid run_id. Must be a numeric workflow run ID."
             valid=false
           fi
-          # "shared" stores the packages in the shared release. Add a new distribution here before
-          # submitting its first package.
-          if [[ ! "${DISTRIBUTION}" =~ ^(shared|jammy|noble|resolute)$ ]]; then
-            echo "Error: Invalid distribution. Supported distributions: shared, jammy, noble, resolute."
+          # "shared" stores the packages in the shared release. The distributions are listed in
+          # "distributions.txt"; empty lines and comments are skipped.
+          distributions=$(awk '{ $1 = $1 } $0 != "" && !/^#/' "distributions.txt")
+          if [[ ! "${DISTRIBUTION}" =~ ^[a-z]+$ ]] ||
+            { [ "${DISTRIBUTION}" != shared ] && ! grep -Fxq -- "${DISTRIBUTION}" <<<"${distributions}"; }; then
+            echo "Error: Invalid distribution. Supported distributions: shared, $(paste -sd, <<<"${distributions}" | sed 's/,/, /g')."
             valid=false
           fi
           if [[ ! "${ARTIFACT_NAME}" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -82,10 +89,6 @@ jobs:
           client-id: ${{ secrets.SFG_APT_REPO_UPLOADER_APP_CLIENT_ID }}
           private-key: ${{ secrets.SFG_APT_REPO_UPLOADER_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-
-      # Check out before downloading, a later checkout would delete the downloaded packages.
-      - name: Checkout Repository
-        uses: actions/checkout@v7
 
       - name: Download Submitted Package(s)
         env:
@@ -149,11 +152,11 @@ jobs:
 
           "scripts/release_assets.py" --repository "${REPOSITORY}" --branch "${BRANCH}" \
             --production-branch "${PRODUCTION_BRANCH}" --trusted-uploader "${TRUSTED_UPLOADER}" \
-            upload "${DISTRIBUTION}" "${packages[@]}"
+            upload --distributions "distributions.txt" "${DISTRIBUTION}" "${packages[@]}"
 
-      # A distribution's first package creates its release. Internal packages built per distribution,
-      # such as sfg-apt-source, must exist there before the publish workflow runs, so build and upload
-      # every missing internal package now. Usually everything exists and nothing is built.
+      # Publishing needs sfg-apt-source in every distribution's release. It is missing in a release that was
+      # just created, e.g. on a test branch, so build and upload every missing internal package now.
+      # Usually everything exists and nothing is built.
       - name: Build Missing Internal Packages
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}

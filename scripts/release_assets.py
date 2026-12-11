@@ -4,8 +4,9 @@
 See "scripts/package_storage.py" for how packages are stored and validated.
 
 Usage:
-    release_assets.py <repository options> upload <distribution|shared> <package.deb>...
-    release_assets.py <repository options> download <packages directory>
+    release_assets.py <repository options> upload --distributions <file> <distribution|shared>
+        <package.deb>...
+    release_assets.py <repository options> download --distributions <file> <packages directory>
     release_assets.py <repository options> list-distributions
 
 The repository options select the releases and are passed in by the workflow:
@@ -13,6 +14,10 @@ The repository options select the releases and are passed in by the workflow:
     --trusted-uploader <login>
 The production branch uses the production releases, every other branch the test releases. The
 GitHub CLI reads its token from GH_TOKEN.
+
+--distributions is the list of distributions, usually "distributions.txt". Both commands fail if the
+release of a listed distribution or the shared release is missing. Only upload on a test branch
+creates missing releases.
 """
 
 import argparse
@@ -26,6 +31,8 @@ from package_storage import (
     ReleaseError,
     add_repository_arguments,
     download_packages,
+    ensure_releases_exist,
+    read_distributions,
     upload_packages,
 )
 
@@ -50,6 +57,13 @@ def main() -> None:
         "download", help="download all packages for publishing"
     )
     download_parser.add_argument("packages_directory", type=Path)
+    for subparser in (upload_parser, download_parser):
+        subparser.add_argument(
+            "--distributions",
+            required=True,
+            type=Path,
+            help="file listing the distributions, e.g. distributions.txt",
+        )
     subparsers.add_parser(
         "list-distributions", help="print the distributions with a release"
     )
@@ -58,9 +72,14 @@ def main() -> None:
     try:
         store = PackageStore.from_arguments(arguments)
         if arguments.command == "upload":
+            ensure_releases_exist(store, read_distributions(arguments.distributions))
             upload_packages(store, arguments.release_name, arguments.packages)
         elif arguments.command == "download":
-            download_packages(store, arguments.packages_directory)
+            download_packages(
+                store,
+                arguments.packages_directory,
+                read_distributions(arguments.distributions),
+            )
         elif arguments.command == "list-distributions":
             print("\n".join(store.list_distributions()))
     except (ReleaseError, InvalidPackageError) as error:

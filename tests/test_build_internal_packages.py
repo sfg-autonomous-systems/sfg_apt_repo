@@ -22,6 +22,8 @@ from debian_package import read_control_field
 from package_storage import SHARED_RELEASE_NAME, PackageStore, upload_packages
 from test_package_storage import TRUSTED_UPLOADER, FakeGitHubReleaseClient
 
+DISTRIBUTIONS = ["jammy", "noble"]
+
 
 def extract(filepath: Path, member: str) -> bytes:
     content = subprocess.run(
@@ -47,7 +49,7 @@ class BuildInternalPackagesTest(unittest.TestCase):
         )
 
         self.api = FakeGitHubReleaseClient()
-        for tag in ("test-jammy", "test-noble"):
+        for tag in ("test-shared", "test-jammy", "test-noble"):
             self.api.create_release(tag)
         self.store = PackageStore(self.api, "test-", TRUSTED_UPLOADER)
 
@@ -58,14 +60,16 @@ class BuildInternalPackagesTest(unittest.TestCase):
         }
 
     def test_builds_distribution_specific_and_shared_packages(self) -> None:
-        names = self.built_names(build_internal_packages.build_packages(self.store))
+        names = self.built_names(
+            build_internal_packages.build_packages(self.store, DISTRIBUTIONS)
+        )
 
         self.assertEqual(names["jammy"], ["sfg-apt-source_1.0.0~jammy_all.deb"])
         self.assertEqual(names["noble"], ["sfg-apt-source_1.0.0~noble_all.deb"])
         self.assertEqual(names[SHARED_RELEASE_NAME], ["sfg-rosdep-index_1.0.0_all.deb"])
 
     def test_placeholder_and_version_are_replaced(self) -> None:
-        built = build_internal_packages.build_packages(self.store)
+        built = build_internal_packages.build_packages(self.store, DISTRIBUTIONS)
         package = built["noble"][0]
 
         self.assertEqual(read_control_field(package, "Version"), "1.0.0~noble")
@@ -76,7 +80,7 @@ class BuildInternalPackagesTest(unittest.TestCase):
         self.assertNotIn(build_internal_packages.DISTRIBUTION_PLACEHOLDER, sources)
 
     def test_preinst_checks_the_distribution(self) -> None:
-        built = build_internal_packages.build_packages(self.store)
+        built = build_internal_packages.build_packages(self.store, DISTRIBUTIONS)
         package = built["jammy"][0]
 
         control_directory = Path(tempfile.mkdtemp())
@@ -92,7 +96,7 @@ class BuildInternalPackagesTest(unittest.TestCase):
         self.assertNotIn(build_internal_packages.DISTRIBUTION_PLACEHOLDER, content)
 
     def test_keyring_is_shipped_unchanged(self) -> None:
-        built = build_internal_packages.build_packages(self.store)
+        built = build_internal_packages.build_packages(self.store, DISTRIBUTIONS)
         keyring = "usr/share/keyrings/sfg-apt-repo.gpg"
         self.assertEqual(
             extract(built["jammy"][0], f"./{keyring}"),
@@ -100,19 +104,25 @@ class BuildInternalPackagesTest(unittest.TestCase):
         )
 
     def test_existing_versions_are_not_rebuilt(self) -> None:
-        built = build_internal_packages.build_packages(self.store)
+        built = build_internal_packages.build_packages(self.store, DISTRIBUTIONS)
         for release_name, paths in built.items():
             upload_packages(self.store, release_name, paths)
 
-        self.assertEqual(build_internal_packages.build_packages(self.store), {})
+        self.assertEqual(
+            build_internal_packages.build_packages(self.store, DISTRIBUTIONS), {}
+        )
 
     def test_new_distribution_only_gets_distribution_specific_packages(self) -> None:
-        built = build_internal_packages.build_packages(self.store)
+        built = build_internal_packages.build_packages(self.store, DISTRIBUTIONS)
         for release_name, paths in built.items():
             upload_packages(self.store, release_name, paths)
 
         self.api.create_release("test-resolute")
-        names = self.built_names(build_internal_packages.build_packages(self.store))
+        names = self.built_names(
+            build_internal_packages.build_packages(
+                self.store, [*DISTRIBUTIONS, "resolute"]
+            )
+        )
         self.assertEqual(names, {"resolute": ["sfg-apt-source_1.0.0~resolute_all.deb"]})
 
     def build_with_changed_sources(self, store: PackageStore) -> str:
@@ -124,11 +134,11 @@ class BuildInternalPackagesTest(unittest.TestCase):
             ),
             contextlib.redirect_stdout(output),
         ):
-            build_internal_packages.build_packages(store, "base", "head")
+            build_internal_packages.build_packages(store, DISTRIBUTIONS, "base", "head")
         return output.getvalue()
 
     def test_warns_about_changed_sources_of_existing_versions(self) -> None:
-        built = build_internal_packages.build_packages(self.store)
+        built = build_internal_packages.build_packages(self.store, DISTRIBUTIONS)
         for release_name, paths in built.items():
             upload_packages(self.store, release_name, paths)
 
@@ -136,13 +146,50 @@ class BuildInternalPackagesTest(unittest.TestCase):
         self.assertIn("Warning: 'src/sfg-apt-source' changed", output)
         self.assertIn("Warning: 'src/sfg-rosdep-index' changed", output)
 
-    def test_no_warning_for_distribution_specific_packages_without_distributions(
-        self,
-    ) -> None:
-        store = PackageStore(FakeGitHubReleaseClient(), "test-", TRUSTED_UPLOADER)
+    def test_new_distributions_are_the_ones_added_since_a_commit(self) -> None:
+        repository = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, repository)
+        filepath = repository / "distributions.txt"
 
-        output = self.build_with_changed_sources(store)
-        self.assertNotIn("Warning: 'src/sfg-apt-source' changed", output)
+        def git(*arguments: str) -> str:
+            identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
+            return subprocess.run(
+                ["git", *identity, *arguments],
+                cwd=repository,
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+
+        git("init")
+        git("commit", "--allow-empty", "--message", "Without the file")
+        without_file = git("rev-parse", "HEAD")
+        filepath.write_text("# Comment\njammy\n")
+        git("add", ".")
+        git("commit", "--message", "Add jammy")
+        with_jammy = git("rev-parse", "HEAD")
+
+        with (
+            mock.patch.object(
+                build_internal_packages, "REPOSITORY_DIRECTORY", repository
+            ),
+            mock.patch.object(
+                build_internal_packages, "DISTRIBUTIONS_FILEPATH", filepath
+            ),
+        ):
+            for diff_base, expected in (
+                (without_file, ["jammy", "noble"]),
+                (with_jammy, ["noble"]),
+                ("", []),  # Manual run.
+                ("0" * 40, []),  # First push of a branch.
+            ):
+                with self.subTest(diff_base=diff_base):
+                    self.assertEqual(
+                        build_internal_packages.list_new_distributions(
+                            ["jammy", "noble"], diff_base
+                        ),
+                        expected,
+                    )
 
 
 if __name__ == "__main__":
