@@ -108,6 +108,16 @@ runs:
         WORKFLOW_ID: ${{ steps.trigger-processing.outputs.workflow_id }}
       shell: bash
       run: |
+        # GitHub can answer 404 for a run that was just dispatched, and "gh run watch" doesn't retry.
+        # Wait up to a minute until the run is available.
+        for _ in {1..12}; do
+          sleep 5
+          if gh api "repos/sfg-autonomous-systems/sfg_apt_repo/actions/runs/${WORKFLOW_ID}" --silent; then
+            break
+          fi
+          echo "Workflow run ${WORKFLOW_ID} is not available yet, retrying."
+        done
+
         gh run watch "${WORKFLOW_ID}" \
           --repo "sfg-autonomous-systems/sfg_apt_repo" \
           --exit-status \
