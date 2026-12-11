@@ -22,8 +22,9 @@ permissions:
 
 env:
   # Only release assets uploaded by this login are trusted. GitHub shows uploads made with a GitHub
-  # App's token as "<app slug>[bot]".
-  TRUSTED_UPLOADER: sfg-apt-repo-uploader[bot]
+  # App's token as "<app slug>[bot]". The test releases of other branches are uploaded with the
+  # workflow's own token, shown as "github-actions[bot]".
+  TRUSTED_UPLOADER: ${{ github.ref_name == github.event.repository.default_branch && 'sfg-apt-repo-uploader[bot]' || 'github-actions[bot]' }}
 
 jobs:
   deploy:
