@@ -16,20 +16,23 @@ concurrency:
   queue: max
   group: apt-release-upload-queue
 
+# Other branches upload to the test releases with the workflow's own token. Permissions can't depend on the
+# branch, so the default branch has this one too, but uploads with the app token.
 permissions:
-  contents: read
+  contents: write
 
 env:
   # Only release assets uploaded by this login are trusted. GitHub shows uploads made with a GitHub
-  # App's token as "<app slug>[bot]".
-  TRUSTED_UPLOADER: sfg-apt-repo-uploader[bot]
+  # App's token as "<app slug>[bot]". The test releases of other branches are uploaded with the
+  # workflow's own token, shown as "github-actions[bot]".
+  # Pull requests read the releases of their target branch.
+  TRUSTED_UPLOADER: ${{ (github.base_ref || github.ref_name) == github.event.repository.default_branch && 'sfg-apt-repo-uploader[bot]' || 'github-actions[bot]' }}
 
 jobs:
   build_internal_packages:
     runs-on: ubuntu-24.04
     # The uploader app secrets are environment secrets restricted to the default branch.
-    # Only pushes and manual runs on the default branch upload packages, so pull requests run
-    # without the environment.
+    # Pull requests and other branches run without the environment.
     environment: ${{ github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch && 'apt-repo-uploader' || '' }}
 
     steps:
@@ -49,8 +52,8 @@ jobs:
 
       # Builds every "src/<package>" that is missing from its release into "build/<release name>".
       # The branch selects the releases: Production for the default branch, "test-" otherwise.
-      # The default branch uploads with the app token. Pull requests only build, reading the
-      # releases of their target branch with the read-only default token.
+      # The default branch uploads with the app token, other branches with the workflow's own token.
+      # Pull requests only build, reading the releases of their target branch.
       # A push to the default branch also creates the releases of distributions it adds to
       # "distributions.txt", and fails if any other release is missing.
       - name: Build and Upload Internal Packages
@@ -67,7 +70,7 @@ jobs:
             --production-branch "${PRODUCTION_BRANCH}" --trusted-uploader "${TRUSTED_UPLOADER}"
             --diff-base "${DIFF_BASE}" --diff-head "${DIFF_HEAD}"
           )
-          if [ "${{ steps.generate-token.outcome }}" = "success" ]; then
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
             arguments+=(--upload)
           fi
           "scripts/build_internal_packages.py" "${arguments[@]}"

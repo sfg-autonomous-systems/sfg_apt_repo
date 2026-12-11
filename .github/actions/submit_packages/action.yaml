@@ -78,8 +78,16 @@ runs:
       env:
         GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         ARTIFACT_NAME_INPUT: ${{ inputs.artifact_name }}
+        # The branch after "@" in the caller's "uses". It selects the branch that processes the packages:
+        # The default branch uses the production releases, others the test ones.
+        ACTION_REF: ${{ github.action_ref }}
       shell: bash
       run: |
+        if [ -z "${ACTION_REF}" ]; then
+          echo "Error: Could not determine the branch of this action."
+          exit 1
+        fi
+
         # Either forward the caller's artifact name, or the one we just uploaded ourselves.
         artifact_name="${ARTIFACT_NAME_INPUT}"
         if [ -z "${artifact_name}" ]; then
@@ -88,6 +96,7 @@ runs:
 
         dispatch_output=$(gh workflow run process_submitted_packages.yaml \
           --repo "sfg-autonomous-systems/sfg_apt_repo" \
+          --ref "${ACTION_REF}" \
           -f artifact_name="${artifact_name}" \
           -f distribution="${{ inputs.distribution }}" \
           -f repository="${{ github.repository }}" \
@@ -99,7 +108,7 @@ runs:
           exit 1
         fi
 
-        echo "Dispatched package-processing workflow: ${workflow_id}"
+        echo "Dispatched package-processing workflow on '${ACTION_REF}': ${workflow_id}"
         echo "workflow_id=${workflow_id}" >>"${GITHUB_OUTPUT}"
 
     - name: Wait for Package Processing

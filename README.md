@@ -203,7 +203,7 @@ Aptly requires a passphrase-less GPG key to sign the repository automatically du
 
 ### Workflow Overview
 
-Packages reach the live site in two steps: two workflows upload them to the releases, then one workflow rebuilds the whole site from the releases.
+On the default branch, packages reach the live site in two steps: two workflows upload them to the releases, then one workflow rebuilds the whole site from the releases. For other branches and pull requests, see [When the Workflows Run](#when-the-workflows-run).
 
 ```mermaid
 %%{init: {"flowchart": {"defaultRenderer": "elk"}}}%%
@@ -264,6 +264,24 @@ Only Build Internal Packages creates releases. The other two workflows fail unti
 
 See [Package Storage](#package-storage) for the details and [Restore a Deleted Release](#restore-a-deleted-release) if a release was deleted.
 
+#### When the Workflows Run
+
+Only the default branch changes the production releases and the live site. Pull requests only check, and other branches only use the `test-` releases when someone starts a workflow there on purpose.
+
+| Event                                    | What runs                                                                                                                                                    |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Push to another branch                   | Nothing                                                                                                                                                      |
+| Pull request                             | Run Tests, if `scripts/`, `tests/` or `distributions.txt` changed. Build Internal Packages, if `src/`, its scripts or `distributions.txt` changed: builds the missing versions and uploads nothing |
+| Push to the default branch, e.g. a merge | The same, but Build Internal Packages uploads to the production releases and creates the releases of new distributions. Publish Package(s) follows and deploys |
+| Submission with `@main`                  | Process Submitted Package(s) uploads to the production releases. Publish Package(s) follows and deploys                                                     |
+| Submission with `@<branch>`              | Process Submitted Package(s) uploads to the `test-` releases                                                                                                 |
+| Manual run on the default branch         | Build Internal Packages: uploads the missing versions to the production releases, but creates no releases and doesn't warn, then Publish Package(s) follows. Publish Package(s): rebuilds and deploys the live site |
+| Manual run on another branch             | Build Internal Packages: uploads to the `test-` releases. Publish Package(s): rebuilds from the `test-` releases without deploying                         |
+
+Run Tests can't be started by hand. Process Submitted Package(s) can, but it is meant to be started by the [submit packages action](.github/actions/submit_packages/action.yaml), and it also builds missing internal packages.
+
+Pushes to other branches don't build or upload anything. All branches share the `test-` releases, so automatic uploads from different branches would mix their packages. To check a change before it is done, open a draft pull request.
+
 ### Package Storage
 
 Debian packages are stored as assets of these GitHub releases:
@@ -307,16 +325,22 @@ Keep **Settings** > **General** > **Releases** > **Enable release immutability**
 
 #### Test the Workflows on a Branch
 
-Test runs use the `test-` releases and never deploy to the live site. The uploader app's secrets are only available on the default branch, so a test branch uses the workflow's own token instead. Add these changes in a temporary commit and drop it before merging:
+The workflows detect that they run on another branch. They then use the `test-` releases and never deploy to the live site. The uploader app's secrets are only available on the default branch, so they upload with the workflow's own token instead.
 
-1. In the build internal packages and process submitted package(s) workflows, set the permission `contents: write`, remove the `environment` and the `Generate Token` step, and use `github.token` instead of its output. In the build internal packages workflow, also add the branch to the `push` trigger and always pass `--upload`.
-2. In these two and the publish package(s) workflow, set `TRUSTED_UPLOADER` to `github-actions[bot]`.
-3. To test a submission, add `--ref "<branch>"` to `gh workflow run` in the [submit packages action](.github/actions/submit_packages/action.yaml) and use the action from that branch in the submitting repository. The workflow's own token can only read artifacts of public repositories. If the submitting branch is not protected, also exempt it in the `Verify Artifact Origin` step.
-
-The publish package(s) workflow only starts automatically for the default branch. Run it by hand and select the test branch. Delete the `test-` releases and their tags afterwards.
+1. Delete existing `test-` releases and their tags to start from scratch.
+2. Run the build internal packages workflow by hand on the test branch. It creates the test releases.
+3. Optionally, submit packages from another repository: Replace `@main` with `@<test branch>` where its pipeline uses the [submit packages action](.github/actions/submit_packages/action.yaml). The submitting branch doesn't have to be protected, but the repository must be public, because the workflow's own token can't read artifacts of private ones.
+4. Run the publish package(s) workflow by hand on the test branch. It only starts automatically for the default branch.
+5. Delete the `test-` releases and their tags.
 
 ### Internal Packages
 
 Internal packages such as `sfg-apt-source` and `sfg-rosdep-index` are defined in `src/<package>` as raw `dpkg-deb` trees. The [build internal packages workflow](.github/workflows/build_internal_packages.yaml) uploads every version that isn't stored yet, so to release a change, bump `Version` in `DEBIAN/control`. To rebuild missing packages by hand, run that workflow manually.
+
+Build Internal Packages checks the versions, see [When the Workflows Run](#when-the-workflows-run) for when it runs:
+
+- It skips every version that is already stored and only builds the missing ones.
+- In pull requests and pushes to the default branch, it warns if `src/<package>` changed but its version already exists. The run stays green, so check the log. Without a version bump, the change is never released.
+- Manual runs don't warn. To test a change on another branch, bump the version or delete the old package from the `test-` release, otherwise the old package is kept.
 
 Files can contain the placeholder `@DISTRIBUTION@`, which is replaced with the Ubuntu codename, e.g. `jammy`. A package that uses it is built once per distribution with the version suffix `~<distribution>`, e.g. `sfg-apt-source_1.0.0~jammy_all.deb`, and stored in that distribution's release. A package without it is stored once in the `shared` release. A new distribution gets its packages when it is added to [distributions.txt](distributions.txt), see [Package Storage](#package-storage). The [publish package(s) workflow](.github/workflows/publish_packages.yaml) also serves the latest `sfg-apt-source` package of each distribution at the stable URL `sfg-apt-source_<distribution>.deb`.
