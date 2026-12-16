@@ -128,11 +128,15 @@ class PackageStorageTest(unittest.TestCase):
         return {label for label, _ in self.api.releases.get(tag, {}).values()}
 
     def test_test_branches_use_test_prefix(self) -> None:
-        self.assertEqual(get_tag_prefix("main", "main"), "")
-        self.assertEqual(get_tag_prefix("develop", "develop"), "")
-        self.assertEqual(get_tag_prefix("main", "develop"), "test-")
-        self.assertEqual(get_tag_prefix("feature", "main"), "test-")
-        self.assertEqual(get_tag_prefix("", "main"), "test-")
+        main = "refs/heads/main"
+        self.assertEqual(get_tag_prefix(main, main), "")
+        self.assertEqual(get_tag_prefix("refs/heads/develop", "refs/heads/develop"), "")
+        self.assertEqual(get_tag_prefix(main, "refs/heads/develop"), "test-")
+        self.assertEqual(get_tag_prefix("refs/heads/feature", main), "test-")
+        # A tag with the name of the production branch is not the production branch.
+        self.assertEqual(get_tag_prefix("refs/tags/main", main), "test-")
+        self.assertEqual(get_tag_prefix("main", main), "test-")
+        self.assertEqual(get_tag_prefix("", main), "test-")
         self.assertEqual(
             PackageStore(self.api, "", TRUSTED_UPLOADER).get_release("jammy").tag,
             "jammy",
@@ -144,22 +148,22 @@ class PackageStorageTest(unittest.TestCase):
         add_repository_arguments(parser)
         options = [
             "--repository=owner/name",
-            "--production-branch=develop",
+            "--production-ref=refs/heads/develop",
             "--trusted-uploader=uploader[bot]",
         ]
         store = PackageStore.from_arguments(
-            parser.parse_args([*options, "--branch=develop"])
+            parser.parse_args([*options, "--ref=refs/heads/develop"])
         )
         self.assertEqual(store.get_release("jammy").tag, "jammy")
         self.assertEqual(store.trusted_uploader, "uploader[bot]")
         store = PackageStore.from_arguments(
-            parser.parse_args([*options, "--branch=main"])
+            parser.parse_args([*options, "--ref=refs/heads/main"])
         )
         self.assertEqual(store.get_release("jammy").tag, "test-jammy")
         with self.assertRaisesRegex(ReleaseError, "--trusted-uploader"):
             PackageStore.from_arguments(
                 parser.parse_args(
-                    [*options[:2], "--trusted-uploader=", "--branch=develop"]
+                    [*options[:2], "--trusted-uploader=", "--ref=refs/heads/develop"]
                 )
             )
 

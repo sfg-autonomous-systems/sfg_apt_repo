@@ -15,11 +15,11 @@ is compared with the asset digest (SHA-256). Existing assets are never overwritt
 Anyone with write access to the repository can upload release assets, so only assets uploaded by
 the uploader app are trusted: they block conflicting uploads and are the only ones published.
 
-Runs on the production branch (the repository's default branch) use the production releases.
-Every other branch, including an unknown one, uses releases with the "test-" tag prefix, e.g.
-"test-jammy".
+Runs on the production ref (the full ref of the repository's default branch, e.g. "refs/heads/main")
+use the production releases. Every other ref, including a tag with the default branch's name or an
+unknown ref, uses releases with the "test-" tag prefix, e.g. "test-jammy".
 
-The repository, the production branch and the trusted uploader are passed in by the workflows,
+The repository, the production ref and the trusted uploader are passed in by the workflows,
 see add_repository_arguments(). The GitHub CLI reads its token from GH_TOKEN.
 """
 
@@ -286,9 +286,12 @@ class GitHubReleaseClient(ReleaseApi):
         )
 
 
-def get_tag_prefix(branch: str, production_branch: str) -> str:
-    """Return the tag prefix for a branch: none for the production branch, "test-" otherwise."""
-    return "" if branch == production_branch else TEST_TAG_PREFIX
+def get_tag_prefix(ref: str, production_ref: str) -> str:
+    """Return the tag prefix for a ref: none for the production ref, "test-" otherwise.
+
+    Full refs are compared, so a tag "refs/tags/main" is not the branch "refs/heads/main".
+    """
+    return "" if ref == production_ref else TEST_TAG_PREFIX
 
 
 class PackageRelease:
@@ -442,15 +445,15 @@ class PackageStore:
         """Return the store for the arguments added by add_repository_arguments()."""
         for option, value in (
             ("--repository", arguments.repository),
-            ("--branch", arguments.branch),
-            ("--production-branch", arguments.production_branch),
+            ("--ref", arguments.ref),
+            ("--production-ref", arguments.production_ref),
             ("--trusted-uploader", arguments.trusted_uploader),
         ):
             if not value:
                 raise ReleaseError(f"{option} must not be empty.")
         return cls(
             GitHubReleaseClient(arguments.repository),
-            get_tag_prefix(arguments.branch, arguments.production_branch),
+            get_tag_prefix(arguments.ref, arguments.production_ref),
             arguments.trusted_uploader,
         )
 
@@ -480,15 +483,16 @@ def add_repository_arguments(parser: argparse.ArgumentParser) -> None:
         help="repository holding the package releases, e.g. sfg-autonomous-systems/sfg_apt_repo",
     )
     parser.add_argument(
-        "--branch",
+        "--ref",
         required=True,
-        help="branch the workflow runs on: the production branch uses the production releases, "
-        "others the test releases",
+        help="full ref the workflow runs on, e.g. refs/heads/main: the production ref uses the "
+        "production releases, others the test releases",
     )
     parser.add_argument(
-        "--production-branch",
+        "--production-ref",
         required=True,
-        help="branch that uses the production releases, usually the default branch",
+        help="full ref that uses the production releases, usually the default branch, e.g. "
+        "refs/heads/main",
     )
     parser.add_argument(
         "--trusted-uploader",
