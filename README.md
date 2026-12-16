@@ -39,6 +39,8 @@ To publish a package to this repository, your worker repository must build the p
 
 ### Prerequisites
 
+Packages must be submitted from a protected branch of your repository.
+
 Your repository must have access to the following organization-level secrets:
 
 - `SFG_APT_REPO_SUBMITTER_APP_CLIENT_ID`
@@ -121,11 +123,12 @@ This repository relies on a two-app architecture. This ensures worker repositori
 
 Do this when a repository starts publishing packages, and undo it when it stops.
 
-1. Navigate to the organization's **Settings** > **Secrets and variables** > **Actions**.
-2. Open the edit page of `SFG_APT_REPO_SUBMITTER_APP_CLIENT_ID`.
-3. Under **Repository access**, add the repository to (or remove it from) the **Selected repositories**.
-4. Click **Save changes**. You don't need to enter a new value.
-5. Repeat this for `SFG_APT_REPO_SUBMITTER_APP_PRIVATE_KEY`.
+1. Check that the repository protects the branch it submits from, usually `main`, with a ruleset that requires a pull request with at least one approval. The processing workflow can only check that the branch is protected at all, not by which rules. A branch with only "Restrict deletions" also counts as protected, although anyone with write access can push to it without review. Keep the ruleset's bypass list short, because people on it can push without review too.
+2. Navigate to the organization's **Settings** > **Secrets and variables** > **Actions**.
+3. Open the edit page of `SFG_APT_REPO_SUBMITTER_APP_CLIENT_ID`.
+4. Under **Repository access**, add the repository to (or remove it from) the **Selected repositories**.
+5. Click **Save changes**. You don't need to enter a new value.
+6. Repeat this for `SFG_APT_REPO_SUBMITTER_APP_PRIVATE_KEY`.
 
 ### Set Up the App `sfg-apt-repo-uploader`
 
