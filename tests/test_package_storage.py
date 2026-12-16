@@ -19,7 +19,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import package_storage
-from debian_package import compute_sha256
+from debian_package import (
+    InvalidPackageError,
+    compute_sha256,
+    read_tree_package_names,
+)
 from package_storage import (
     SHARED_RELEASE_NAME,
     GitHubReleaseAsset,
@@ -241,6 +245,45 @@ class PackageStorageTest(unittest.TestCase):
         shutil.copyfile(package, copy)
         with self.assertRaises(ReleaseError):
             upload_packages(self.store, "jammy", [package, copy])
+
+    def test_reserved_package_name_blocks_the_whole_upload(self) -> None:
+        # E.g. a submitted sfg-apt-source with a higher version would replace the bootstrap package.
+        packages = [self.build("demo", "1.0.0"), self.build("sfg-apt-source", "99.0.0")]
+        with self.assertRaisesRegex(ReleaseError, "internal package 'sfg-apt-source'"):
+            upload_packages(
+                self.store,
+                "jammy",
+                packages,
+                reserved_package_names=frozenset(
+                    {"sfg-apt-source", "sfg-rosdep-index"}
+                ),
+            )
+        self.assertEqual(self.api.uploads, 0)
+
+    def test_other_package_names_are_not_reserved(self) -> None:
+        upload_packages(
+            self.store,
+            "jammy",
+            [self.build("sfg-apt-source-extra", "1.0.0")],
+            reserved_package_names=frozenset({"sfg-apt-source"}),
+        )
+        self.assertEqual(
+            self.labels("test-jammy"), {"sfg-apt-source-extra_1.0.0_all.deb"}
+        )
+
+    def test_internal_packages_of_this_repository_are_found(self) -> None:
+        source_directory = Path(__file__).resolve().parent.parent / "src"
+        self.assertEqual(
+            read_tree_package_names(source_directory),
+            {"sfg-apt-source", "sfg-rosdep-index"},
+        )
+
+    def test_internal_packages_must_exist(self) -> None:
+        with self.assertRaisesRegex(InvalidPackageError, "is not a directory"):
+            read_tree_package_names(self.directory / "missing")
+        (self.directory / "empty").mkdir()
+        with self.assertRaisesRegex(InvalidPackageError, "has no package trees"):
+            read_tree_package_names(self.directory / "empty")
 
     def test_asset_limit(self) -> None:
         self.api.create_release("test-jammy")

@@ -4,8 +4,8 @@
 See "scripts/package_storage.py" for how packages are stored and validated.
 
 Usage:
-    release_assets.py <repository options> upload --distributions <file> <distribution|shared>
-        <package.deb>...
+    release_assets.py <repository options> upload --distributions <file> --internal-packages <directory>
+        <distribution|shared> <package.deb>...
     release_assets.py <repository options> download --distributions <file> <packages directory>
     release_assets.py <repository options> list-distributions
 
@@ -18,6 +18,9 @@ GitHub CLI reads its token from GH_TOKEN.
 --distributions is the list of distributions, usually "distributions.txt". Both commands fail if the
 release of a listed distribution or the shared release is missing. Only upload on a test branch
 creates missing releases.
+
+--internal-packages is the directory of the internal packages, usually "src". Uploaded packages must
+not have the name of an internal package: only "scripts/build_internal_packages.py" publishes those.
 """
 
 import argparse
@@ -25,7 +28,7 @@ import io
 import sys
 from pathlib import Path
 
-from debian_package import InvalidPackageError
+from debian_package import InvalidPackageError, read_tree_package_names
 from package_storage import (
     PackageStore,
     ReleaseError,
@@ -53,6 +56,12 @@ def main() -> None:
         help="Ubuntu codename, or 'shared' for packages installable on every distribution",
     )
     upload_parser.add_argument("packages", nargs="+", type=Path)
+    upload_parser.add_argument(
+        "--internal-packages",
+        required=True,
+        type=Path,
+        help="directory of the internal packages, e.g. src; their names can't be uploaded",
+    )
     download_parser = subparsers.add_parser(
         "download", help="download all packages for publishing"
     )
@@ -73,7 +82,14 @@ def main() -> None:
         store = PackageStore.from_arguments(arguments)
         if arguments.command == "upload":
             ensure_releases_exist(store, read_distributions(arguments.distributions))
-            upload_packages(store, arguments.release_name, arguments.packages)
+            upload_packages(
+                store,
+                arguments.release_name,
+                arguments.packages,
+                reserved_package_names=read_tree_package_names(
+                    arguments.internal_packages
+                ),
+            )
         elif arguments.command == "download":
             download_packages(
                 store,

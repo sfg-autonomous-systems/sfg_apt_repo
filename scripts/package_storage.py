@@ -36,7 +36,12 @@ from enum import StrEnum, auto
 from pathlib import Path
 from typing import assert_never
 
-from debian_package import InvalidPackageError, compute_sha256, get_canonical_name
+from debian_package import (
+    InvalidPackageError,
+    compute_sha256,
+    get_canonical_name,
+    read_control_field,
+)
 
 SHARED_RELEASE_NAME = "shared"
 TEST_TAG_PREFIX = "test-"
@@ -501,13 +506,18 @@ def validate_release_name(release_name: str) -> None:
 
 
 def upload_packages(
-    store: PackageStore, release_name: str, filepaths: list[Path]
+    store: PackageStore,
+    release_name: str,
+    filepaths: list[Path],
+    reserved_package_names: frozenset[str] = frozenset(),
 ) -> None:
     """Upload Debian packages to a release of the store.
 
     Every package is validated before anything is uploaded:
       - It must be a valid Debian package; it is uploaded under its canonical
         filename, which is also its label.
+      - Its name must not be one of reserved_package_names. Submissions pass the internal packages,
+        so only this repository can publish e.g. sfg-apt-source, which sets up every client.
       - An asset with the same label and SHA-256 is skipped, so workflow retries succeed.
       - An asset with the same label but different content fails: the version must be bumped.
       - A different package with the same asset name after GitHub sanitization fails.
@@ -538,6 +548,15 @@ def upload_packages(
         except InvalidPackageError as error:
             errors.append(str(error))
             continue
+
+        if reserved_package_names:
+            package_name = read_control_field(filepath, "Package")
+            if package_name in reserved_package_names:
+                errors.append(
+                    f"'{filename}' uses the name of the internal package '{package_name}'. "
+                    "Internal packages are built by this repository and can't be submitted."
+                )
+                continue
 
         if filename in seen:
             errors.append(f"'{filepath}' and '{seen[filename]}' are both '{filename}'.")

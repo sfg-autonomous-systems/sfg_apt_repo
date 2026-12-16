@@ -138,9 +138,12 @@ jobs:
             exit 1
           fi
 
+          # Submitted packages can't use the names of the internal packages in "src", e.g. sfg-apt-source,
+          # which sets up the sources and keyring of every client.
           "scripts/release_assets.py" --repository "${REPOSITORY}" --branch "${BRANCH}" \
             --production-branch "${PRODUCTION_BRANCH}" --trusted-uploader "${TRUSTED_UPLOADER}" \
-            upload --distributions "distributions.txt" "${DISTRIBUTION}" "${packages[@]}"
+            upload --distributions "distributions.txt" --internal-packages "src" \
+            "${DISTRIBUTION}" "${packages[@]}"
 
       # Publishing needs sfg-apt-source in every distribution's release. It is missing in a release that was
       # just created, e.g. on a test branch, so build and upload every missing internal package now.

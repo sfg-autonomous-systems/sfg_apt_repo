@@ -62,6 +62,24 @@ def read_control_file(control_filepath: Path) -> dict[str, str]:
     return fields
 
 
+def read_tree_package_names(directory: Path) -> frozenset[str]:
+    """Return the package names of the dpkg-deb trees in the subdirectories of a directory.
+
+    E.g. {"sfg-apt-source", "sfg-rosdep-index"} for "src". Raises InvalidPackageError if the directory
+    has no trees, so a wrong path can't silently yield an empty set.
+    """
+    if not directory.is_dir():
+        raise InvalidPackageError(f"'{directory}' is not a directory.")
+    names = frozenset(
+        read_control_file(tree / "DEBIAN" / "control")["Package"]
+        for tree in directory.iterdir()
+        if tree.is_dir()
+    )
+    if not names:
+        raise InvalidPackageError(f"'{directory}' has no package trees.")
+    return names
+
+
 def build_package(tree: Path, output_filepath: Path) -> None:
     """Build a Debian package from a dpkg-deb tree, with files owned by root."""
     output_filepath.parent.mkdir(parents=True, exist_ok=True)

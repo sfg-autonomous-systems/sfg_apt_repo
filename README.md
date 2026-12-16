@@ -344,7 +344,7 @@ Runs on other branches use the `test-` releases, see [Package Storage](#package-
 
 ### Internal Packages
 
-Internal packages such as `sfg-apt-source` and `sfg-rosdep-index` are defined in `src/<package>` as raw `dpkg-deb` trees. The [build internal packages workflow](.github/workflows/build_internal_packages.yaml) uploads every version that isn't stored yet, so to release a change, bump `Version` in `DEBIAN/control`. To rebuild missing packages by hand, run that workflow manually.
+Internal packages such as `sfg-apt-source` and `sfg-rosdep-index` are defined in `src/<package>` as raw `dpkg-deb` trees. The [build internal packages workflow](.github/workflows/build_internal_packages.yaml) uploads every version that isn't stored yet, so to release a change, bump `Version` in `DEBIAN/control`. To rebuild missing packages by hand, run that workflow manually. Submitted packages can't have the name of an internal package. The [process submitted package(s) workflow](.github/workflows/process_submitted_packages.yaml) rejects them, because `sfg-apt-source` sets up the sources and the keyring of every client.
 
 In pull requests and pushes to the default branch, the workflow warns if `src/<package>` changed but its version already exists, see [When the Workflows Run](#when-the-workflows-run). The run stays green, so check the log. Manual runs don't warn. To test a change on another branch, bump the version or delete the old package from the `test-` release, otherwise the old package is kept.
 
