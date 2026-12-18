@@ -16,7 +16,6 @@ References:
     Rosdep YAML format: https://docs.ros.org/en/independent/api/rosdep/html/rosdep_yaml_format.html
 """
 
-import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -24,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from rosdep_index import ROS_PACKAGE_PATTERN, SOURCE_LIST_LINE_PATTERN
 
 
 @dataclass
@@ -80,7 +80,7 @@ def discover_ros_deb_packages(packages_directory: Path) -> list[RosDebPackage]:
                 print(f"Error: Failed to read package name from {package_filepath}.")
                 sys.exit(1)
 
-            match = re.match(r"^ros-([a-z]+)-(.*)$", apt_package)
+            match = ROS_PACKAGE_PATTERN.match(apt_package)
             if not match:
                 continue
 
@@ -167,10 +167,7 @@ def main() -> None:
         if not line or line.startswith("#"):
             continue
 
-        match = re.match(
-            r"^yaml https://sfg-autonomous-systems\.github\.io/sfg_apt_repo/rosdep/([a-z]+)\.yaml ([a-z]+)$",
-            line,
-        )
+        match = SOURCE_LIST_LINE_PATTERN.match(line)
         if match:
             if match.group(1) != match.group(2):
                 print(

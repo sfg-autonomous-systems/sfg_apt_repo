@@ -141,9 +141,11 @@ jobs:
           fi
 
           # Submitted packages can't use the names of the internal packages in "src", e.g. sfg-apt-source,
-          # which sets up the sources and keyring of every client.
+          # which sets up the sources and keyring of every client. ROS packages must be for a ROS distribution
+          # with rosdep rules, otherwise every publish would fail.
           "scripts/release_assets.py" --repository "${REPOSITORY}" --production "${PRODUCTION}" \
             upload --distributions "distributions.txt" --internal-packages "src" \
+            --rosdep-source-list "src/sfg-rosdep-index/etc/ros/rosdep/sources.list.d/10-sfg-rosdep-index.list" \
             "${DISTRIBUTION}" "${packages[@]}"
 
       # Publishing needs sfg-apt-source in every distribution's release. It is missing in a release that was

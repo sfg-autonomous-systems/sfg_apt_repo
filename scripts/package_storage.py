@@ -43,6 +43,7 @@ from debian_package import (
     get_canonical_name,
     read_control_field,
 )
+from rosdep_index import get_ros_distribution
 
 SHARED_RELEASE_NAME = "shared"
 TEST_TAG_PREFIX = "test-"
@@ -500,6 +501,7 @@ def upload_packages(
     release_name: str,
     filepaths: list[Path],
     reserved_package_names: frozenset[str] = frozenset(),
+    ros_distributions: frozenset[str] | None = None,
 ) -> None:
     """Upload Debian packages to a release of the store.
 
@@ -508,6 +510,9 @@ def upload_packages(
         filename, which is also its label.
       - Its name must not be one of reserved_package_names. Submissions pass the internal packages,
         so only this repository can publish e.g. sfg-apt-source, which sets up every client.
+      - If ros_distributions is given, a ROS package "ros-<distro>-<name>" must be for one of them.
+        Publishing fails for a ROS distribution without rosdep rules, so such a package would block
+        every publish until it is deleted.
       - An asset with the same label and SHA-256 is skipped, so workflow retries succeed.
       - An asset with the same label but different content fails: the version must be bumped.
       - A different package with the same asset name after GitHub sanitization fails.
@@ -539,14 +544,25 @@ def upload_packages(
             errors.append(str(error))
             continue
 
-        if reserved_package_names:
-            package_name = read_control_field(filepath, "Package")
-            if package_name in reserved_package_names:
-                errors.append(
-                    f"'{filename}' uses the name of the internal package '{package_name}'. "
-                    "Internal packages are built by this repository and can't be submitted."
-                )
-                continue
+        package_name = read_control_field(filepath, "Package")
+        if package_name in reserved_package_names:
+            errors.append(
+                f"'{filename}' uses the name of the internal package '{package_name}'. "
+                "Internal packages are built by this repository and can't be submitted."
+            )
+            continue
+        ros_distribution = get_ros_distribution(package_name)
+        if (
+            ros_distributions is not None
+            and ros_distribution is not None
+            and ros_distribution not in ros_distributions
+        ):
+            errors.append(
+                f"'{filename}' is a package of the ROS distribution '{ros_distribution}', which "
+                "has no rosdep rules. Supported ROS distributions: "
+                f"{', '.join(sorted(ros_distributions))}. See 'Add a ROS Distribution' in the README."
+            )
+            continue
 
         if filename in seen:
             errors.append(f"'{filepath}' and '{seen[filename]}' are both '{filename}'.")

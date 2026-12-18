@@ -267,6 +267,34 @@ class PackageStorageTest(unittest.TestCase):
             self.labels("test-jammy"), {"sfg-apt-source-extra_1.0.0_all.deb"}
         )
 
+    def test_ros_package_of_unknown_ros_distribution_blocks_the_whole_upload(
+        self,
+    ) -> None:
+        # Publishing fails for a ROS distribution without rosdep rules, so this would block every publish.
+        packages = [
+            self.build("ros-humble-demo", "1.0.0"),
+            self.build("ros-foo-demo", "1.0.0"),
+        ]
+        with self.assertRaisesRegex(ReleaseError, "ROS distribution 'foo'"):
+            upload_packages(
+                self.store, "jammy", packages, ros_distributions=frozenset({"humble"})
+            )
+        self.assertEqual(self.api.uploads, 0)
+
+    def test_ros_packages_of_listed_ros_distributions_and_other_packages_are_uploaded(
+        self,
+    ) -> None:
+        upload_packages(
+            self.store,
+            "jammy",
+            [self.build("ros-humble-demo", "1.0.0"), self.build("demo", "1.0.0")],
+            ros_distributions=frozenset({"humble"}),
+        )
+        self.assertEqual(
+            self.labels("test-jammy"),
+            {"ros-humble-demo_1.0.0_all.deb", "demo_1.0.0_all.deb"},
+        )
+
     def test_internal_packages_of_this_repository_are_found(self) -> None:
         source_directory = Path(__file__).resolve().parent.parent / "src"
         self.assertEqual(

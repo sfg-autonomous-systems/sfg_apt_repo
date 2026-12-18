@@ -5,7 +5,7 @@ See "scripts/package_storage.py" for how packages are stored and validated.
 
 Usage:
     release_assets.py <repository options> upload --distributions <file> --internal-packages <directory>
-        <distribution|shared> <package.deb>...
+        --rosdep-source-list <file> <distribution|shared> <package.deb>...
     release_assets.py <repository options> download --distributions <file> <packages directory>
     release_assets.py <repository options> list-distributions
 
@@ -20,6 +20,9 @@ creates missing releases.
 
 --internal-packages is the directory of the internal packages, usually "src". Uploaded packages must
 not have the name of an internal package: only "scripts/build_internal_packages.py" publishes those.
+
+--rosdep-source-list is the rosdep source list of sfg-rosdep-index. Uploaded ROS packages
+"ros-<distro>-<name>" must be for a ROS distribution listed there, see "scripts/rosdep_index.py".
 """
 
 import argparse
@@ -37,6 +40,7 @@ from package_storage import (
     read_distributions,
     upload_packages,
 )
+from rosdep_index import RosdepSourceListError, read_rosdep_source_list
 
 
 def main() -> None:
@@ -60,6 +64,13 @@ def main() -> None:
         required=True,
         type=Path,
         help="directory of the internal packages, e.g. src; their names can't be uploaded",
+    )
+    upload_parser.add_argument(
+        "--rosdep-source-list",
+        required=True,
+        type=Path,
+        help="rosdep source list of sfg-rosdep-index; ROS packages must be for a listed ROS "
+        "distribution",
     )
     download_parser = subparsers.add_parser(
         "download", help="download all packages for publishing"
@@ -88,6 +99,7 @@ def main() -> None:
                 reserved_package_names=read_tree_package_names(
                     arguments.internal_packages
                 ),
+                ros_distributions=read_rosdep_source_list(arguments.rosdep_source_list),
             )
         elif arguments.command == "download":
             download_packages(
@@ -97,7 +109,7 @@ def main() -> None:
             )
         elif arguments.command == "list-distributions":
             print("\n".join(store.list_distributions()))
-    except (ReleaseError, InvalidPackageError) as error:
+    except (ReleaseError, InvalidPackageError, RosdepSourceListError) as error:
         print(f"Error: {error}", file=sys.stderr)
         sys.exit(1)
 

@@ -3,9 +3,9 @@ name: Run Tests
 on:
   push:
     branches: [main]
-    paths: [distributions.txt, branches.txt, scripts/**, tests/**]
+    paths: [distributions.txt, branches.txt, src/sfg-rosdep-index/etc/ros/rosdep/**, scripts/**, tests/**]
   pull_request:
-    paths: [distributions.txt, branches.txt, scripts/**, tests/**]
+    paths: [distributions.txt, branches.txt, src/sfg-rosdep-index/etc/ros/rosdep/**, scripts/**, tests/**]
 
 permissions:
   contents: read
