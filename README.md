@@ -4,8 +4,6 @@ This repository hosts the official APT packages for SFG Autonomous Systems. The 
 
 ## For Users: Adding This Repository to Your System
 
-Follow below steps to install SFG packages on your Ubuntu machine.
-
 ### Add the APT Repository
 
 The `sfg-apt-source` package configures the repository for you. It installs our GPG signing key and the APT source for your Ubuntu release. Download and install it, then update your package lists:
@@ -19,7 +17,7 @@ The public signing key is also published at [sfg-apt-repo-public.asc](https://sf
 
 ### Configure rosdep
 
-If you are developing ROS packages that depend on custom SFG packages, you need to tell rosdep where to find our custom dependency rules. We provide a helper package that automatically configures this for you. Run the following commands to install the index and update your local rosdep cache:
+If your ROS packages depend on SFG packages, install `sfg-rosdep-index`, which adds our rosdep rules, and update the rosdep cache:
 
 ```bash
 # Install the custom rosdep index.
@@ -35,13 +33,13 @@ Once completed, you can use `rosdep install` in your workspaces as usual, and it
 > [!important]
 > This repository is completely automated. **Do not modify releases or their assets manually.**
 
-To publish a package to this repository, your worker repository must build the package, and then call this repository's GitHub Action to securely submit it.
+Your repository builds the packages and submits them with this repository's GitHub Action.
 
 ### Prerequisites
 
-Packages must be submitted from a run of a push or merge to a protected branch of your repository, or from a manual run on that branch. Runs on tags, pull requests and other events are rejected.
+Packages must be submitted from a push, a merge or a manual run on a protected branch of your repository. The branch must be the default branch or listed in [branches.txt](branches.txt), see [Allow Another Submitting Branch](#allow-another-submitting-branch). Runs on tags, pull requests and other events are rejected.
 
-The submit action attests every package, and the processing workflow checks these attestations. The job that submits therefore needs the permissions `id-token: write` and `attestations: write`, see the example below. Your repository must be public. Artifact attestations of private repositories need GitHub Enterprise Cloud, and the uploader app can't read their artifacts.
+The submit action attests every package, and the processing workflow checks the attestations. The submitting job therefore needs `id-token: write` and `attestations: write`, see the example below. Your repository must be public, because attestations of private repositories need GitHub Enterprise Cloud and the uploader app can't read their artifacts.
 
 Your repository must have access to the following organization-level secrets:
 
@@ -49,7 +47,7 @@ Your repository must have access to the following organization-level secrets:
 - `SFG_APT_REPO_SUBMITTER_APP_PRIVATE_KEY`
 
 > [!note]
-> Only repositories that actually need to publish packages should have access to these secrets. If your repository needs to publish packages, ask an organization owner to grant it access to the secrets, see [Grant a Repository Access to the Submitter Secrets](#grant-a-repository-access-to-the-submitter-secrets).
+> Only repositories that publish packages get these secrets. Ask an organization owner for access, see [Grant a Repository Access to the Submitter Secrets](#grant-a-repository-access-to-the-submitter-secrets).
 
 ### Example GitHub Actions Workflow
 
@@ -97,11 +95,11 @@ jobs:
 
 ### Artifact Layout
 
-The `.deb` files must be at the **root** of the artifact, with no subdirectories, for either input. The processing workflow downloads the artifact into `./submitted_packages` and discovers packages with the non-recursive glob `"submitted_packages/"*.deb`, so anything nested deeper is silently ignored. `upload-artifact` stores files relative to the least common ancestor of the search paths, so `path: dist/*.deb` yields a flat artifact (root = `dist`), whereas `path: dist/` would preserve the directory and break discovery.
+The `.deb` files must be at the **root** of the artifact, for either input. The processing workflow only looks for `*.deb` at the root and silently ignores anything in subdirectories. `upload-artifact` stores files relative to the common parent of the paths, so `path: dist/*.deb` gives a flat artifact, but `path: dist/` keeps the directory and the packages aren't found.
 
 ## For Admins: Setup and Maintenance
 
-This repository relies on a two-app architecture. This ensures worker repositories can request a package upload, but only the central repository has the cryptographic authority to download, verify, and store the packages.
+Two apps keep the roles apart. Submitting repositories can only request an upload, and only this repository can download, verify and store the packages.
 
 ### Set Up the App `sfg-apt-repo-submitter`
 
@@ -129,12 +127,36 @@ This repository relies on a two-app architecture. This ensures worker repositori
 
 Do this when a repository starts publishing packages, and undo it when it stops.
 
-1. Check that the repository protects the branch it submits from, usually `main`, with a ruleset that requires a pull request with at least one approval. The processing workflow can only check that the branch is protected at all, not by which rules. A branch with only "Restrict deletions" also counts as protected, although anyone with write access can push to it without review. Keep the ruleset's bypass list short, because people on it can push without review too.
+1. Check the repository's rulesets, because the processing workflow only checks that the submitting branch is protected, not by which rules:
+    - The branch it submits from, usually `main`, requires a pull request with at least one approval. "Restrict deletions" alone also counts as protected.
+    - The bypass list is short, because people on it can push without review.
+    - The organization ruleset "Restrict Protected Branch Creation" applies to the repository. Otherwise anyone with write access can create a branch listed in [branches.txt](branches.txt) and submit from it.
 2. Navigate to the organization's **Settings** > **Secrets and variables** > **Actions**.
 3. Open the edit page of `SFG_APT_REPO_SUBMITTER_APP_CLIENT_ID`.
 4. Under **Repository access**, add the repository to (or remove it from) the **Selected repositories**.
 5. Click **Save changes**. You don't need to enter a new value.
 6. Repeat this for `SFG_APT_REPO_SUBMITTER_APP_PRIVATE_KEY`.
+
+### Allow Another Submitting Branch
+
+Besides their default branch, repositories can only submit from the branches listed in [branches.txt](branches.txt). Rulesets also protect branches that don't exist yet, so unless creating them is restricted, anyone with write access can create one at an unreviewed commit. Only list names that nobody with write access can create.
+
+1. Add the name to the rule "Restrict creations" of the organization ruleset "Restrict Protected Branch Creation", whose bypass list is empty.
+2. Check that the organization ruleset "PR Requirement for Core Branches" covers the name too, so changes on the branch need a review.
+3. Add the name to `branches.txt` in a pull request.
+
+To create a listed branch in a repository, switch off the rule "Restrict creations" briefly, create the branch, and switch the rule on again.
+
+### Add a ROS Distribution
+
+Do these steps in order. The process submitted package(s) workflow rejects `ros-<distro>-*` packages until the ROS distribution is in the rosdep source list of step 2. Without that check, a single such package would make every publish fail.
+
+1. If the ROS distribution needs a new Ubuntu release, e.g. `lyrical` on Ubuntu 26.04, add the Ubuntu release first, see [Package Storage](#package-storage).
+2. In one pull request:
+    - Add `rosdep/<distro>.yaml` with the custom rosdep rules. It may contain only a comment.
+    - Add `yaml https://sfg-autonomous-systems.github.io/sfg_apt_repo/rosdep/<distro>.yaml <distro>` to [10-sfg-rosdep-index.list](src/sfg-rosdep-index/etc/ros/rosdep/sources.list.d/10-sfg-rosdep-index.list), and bump the `Version` of `sfg-rosdep-index`.
+3. Allow the branch `<distro>` in the submitting repositories, see [Allow Another Submitting Branch](#allow-another-submitting-branch), and create it there.
+4. Submit `ros-<distro>-sfg-utils` soon. After every deployment, the publish package(s) workflow installs it for every ROS distribution in the rosdep source list, and the check fails until it exists.
 
 ### Set Up the App `sfg-apt-repo-uploader`
 
@@ -279,7 +301,7 @@ See [Package Storage](#package-storage) for the details and [Restore a Deleted R
 
 #### When the Workflows Run
 
-Only the default branch changes the production releases and the live site. Pull requests only check, and other branches only use the `test-` releases when someone starts a workflow there on purpose.
+Only the default branch changes the production releases and the live site.
 
 | Event                                                 | What runs                                                                                                                                                                                                                        |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -295,7 +317,7 @@ Only the default branch changes the production releases and the live site. Pull 
 
 The [run tests workflow](.github/workflows/run_tests.yaml) can't be started by hand. The [process submitted package(s) workflow](.github/workflows/process_submitted_packages.yaml) can, but it is meant to be started by the [submit packages action](.github/actions/submit_packages/action.yaml), and it also builds missing internal packages.
 
-Pushes to other branches don't build or upload anything. All branches share the `test-` releases, so automatic uploads from different branches would mix their packages. To check a change before it is done, open a draft pull request.
+Pushes to other branches do nothing, because all branches share the `test-` releases and automatic uploads would mix their packages. To check a change early, open a draft pull request.
 
 ### Package Storage
 
@@ -340,7 +362,7 @@ Keep **Settings** > **General** > **Releases** > **Enable release immutability**
 
 #### Test the Workflows on a Branch
 
-Runs on other branches use the `test-` releases, see [Package Storage](#package-storage). The uploader app's secrets are only available on the default branch, so these runs upload with the workflow's own token instead.
+Workflows on other branches use the `test-` releases and upload with the workflow's own token, because the uploader app's secrets are only available on the default branch.
 
 1. Delete existing `test-` releases and their tags to start from scratch.
 2. Run the build internal packages workflow by hand on the test branch. It creates the test releases.
@@ -350,7 +372,7 @@ Runs on other branches use the `test-` releases, see [Package Storage](#package-
 
 ### Internal Packages
 
-Internal packages such as `sfg-apt-source` and `sfg-rosdep-index` are defined in `src/<package>` as raw `dpkg-deb` trees. The [build internal packages workflow](.github/workflows/build_internal_packages.yaml) uploads every version that isn't stored yet, so to release a change, bump `Version` in `DEBIAN/control`. To rebuild missing packages by hand, run that workflow manually. Submitted packages can't have the name of an internal package. The [process submitted package(s) workflow](.github/workflows/process_submitted_packages.yaml) rejects them, because `sfg-apt-source` sets up the sources and the keyring of every client.
+Internal packages such as `sfg-apt-source` and `sfg-rosdep-index` are defined in `src/<package>` as raw `dpkg-deb` trees. The [build internal packages workflow](.github/workflows/build_internal_packages.yaml) uploads every version that isn't stored yet, so to release a change, bump `Version` in `DEBIAN/control`. To rebuild missing packages by hand, run that workflow manually. Submitted packages can't have the name of an internal package. The [process submitted package(s) workflow](.github/workflows/process_submitted_packages.yaml) rejects them, because `sfg-apt-source` sets up the sources and the keyring of every client. It also rejects ROS packages `ros-<distro>-*` of ROS distributions that aren't in the rosdep source list of `sfg-rosdep-index`, see [Add a ROS Distribution](#add-a-ros-distribution).
 
 In pull requests and pushes to the default branch, the workflow warns if `src/<package>` changed but its version already exists, see [When the Workflows Run](#when-the-workflows-run). The run stays green, so check the log. Manual runs don't warn. To test a change on another branch, bump the version or delete the old package from the `test-` release, otherwise the old package is kept.
 
