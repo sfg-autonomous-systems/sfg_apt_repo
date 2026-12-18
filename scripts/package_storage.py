@@ -15,12 +15,13 @@ is compared with the asset digest (SHA-256). Existing assets are never overwritt
 Anyone with write access to the repository can upload release assets, so only assets uploaded by
 the uploader app are trusted: they block conflicting uploads and are the only ones published.
 
-Runs on the production ref (the full ref of the repository's default branch, e.g. "refs/heads/main")
-use the production releases. Every other ref, including a tag with the default branch's name or an
-unknown ref, uses releases with the "test-" tag prefix, e.g. "test-jammy".
+Production runs (the workflows decide: runs on the repository's default branch) use the production
+releases, whose assets are trusted if the uploader app uploaded them. Every other run uses releases
+with the "test-" tag prefix, e.g. "test-jammy", whose assets are trusted if the workflow's own token
+uploaded them.
 
-The repository, the production ref and the trusted uploader are passed in by the workflows,
-see add_repository_arguments(). The GitHub CLI reads its token from GH_TOKEN.
+The repository and whether the run is a production run are passed in by the workflows, see
+add_repository_arguments(). The GitHub CLI reads its token from GH_TOKEN.
 """
 
 import argparse
@@ -45,6 +46,10 @@ from debian_package import (
 
 SHARED_RELEASE_NAME = "shared"
 TEST_TAG_PREFIX = "test-"
+# GitHub shows uploads made with a GitHub App's token as "<app slug>[bot]", and uploads made with a
+# workflow's own token as "github-actions[bot]".
+PRODUCTION_UPLOADER = "sfg-apt-repo-uploader[bot]"
+TEST_UPLOADER = "github-actions[bot]"
 ASSET_LIMIT = 1000
 ASSET_WARNING_THRESHOLD = 900
 RELEASE_NAME_PATTERN = re.compile(r"^[a-z]+$")
@@ -286,14 +291,6 @@ class GitHubReleaseClient(ReleaseApi):
         )
 
 
-def get_tag_prefix(ref: str, production_ref: str) -> str:
-    """Return the tag prefix for a ref: none for the production ref, "test-" otherwise.
-
-    Full refs are compared, so a tag "refs/tags/main" is not the branch "refs/heads/main".
-    """
-    return "" if ref == production_ref else TEST_TAG_PREFIX
-
-
 class PackageRelease:
     """One GitHub release holding packages for one Ubuntu version, e.g. "jammy".
 
@@ -443,19 +440,18 @@ class PackageStore:
     @classmethod
     def from_arguments(cls, arguments: argparse.Namespace) -> "PackageStore":
         """Return the store for the arguments added by add_repository_arguments()."""
-        for option, value in (
-            ("--repository", arguments.repository),
-            ("--ref", arguments.ref),
-            ("--production-ref", arguments.production_ref),
-            ("--trusted-uploader", arguments.trusted_uploader),
-        ):
-            if not value:
-                raise ReleaseError(f"{option} must not be empty.")
-        return cls(
-            GitHubReleaseClient(arguments.repository),
-            get_tag_prefix(arguments.ref, arguments.production_ref),
-            arguments.trusted_uploader,
+        if not arguments.repository:
+            raise ReleaseError("--repository must not be empty.")
+        return cls.for_run(
+            GitHubReleaseClient(arguments.repository), arguments.production == "true"
         )
+
+    @classmethod
+    def for_run(cls, api: ReleaseApi, production: bool) -> "PackageStore":
+        """Return the production store for a production run, the test store otherwise."""
+        if production:
+            return cls(api, "", PRODUCTION_UPLOADER)
+        return cls(api, TEST_TAG_PREFIX, TEST_UPLOADER)
 
     def get_release(self, name: str) -> PackageRelease:
         """Return the release with a name, e.g. "jammy" or "shared". It may not exist yet."""
@@ -483,21 +479,11 @@ def add_repository_arguments(parser: argparse.ArgumentParser) -> None:
         help="repository holding the package releases, e.g. sfg-autonomous-systems/sfg_apt_repo",
     )
     parser.add_argument(
-        "--ref",
+        "--production",
         required=True,
-        help="full ref the workflow runs on, e.g. refs/heads/main: the production ref uses the "
-        "production releases, others the test releases",
-    )
-    parser.add_argument(
-        "--production-ref",
-        required=True,
-        help="full ref that uses the production releases, usually the default branch, e.g. "
-        "refs/heads/main",
-    )
-    parser.add_argument(
-        "--trusted-uploader",
-        required=True,
-        help="login whose assets are trusted, e.g. sfg-apt-repo-uploader[bot]",
+        choices=("true", "false"),
+        help="true for a production run, which uses the production releases and trusts the "
+        "uploader app; false for a test run, which uses the test releases",
     )
 
 

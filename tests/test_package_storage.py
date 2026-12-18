@@ -8,7 +8,9 @@ Building test packages requires dpkg-deb, so run the tests on Ubuntu:
 """
 
 import argparse
+import contextlib
 import hashlib
+import io
 import shutil
 import subprocess
 import sys
@@ -35,7 +37,6 @@ from package_storage import (
     download_packages,
     ensure_releases_exist,
     get_github_release_asset_name,
-    get_tag_prefix,
     read_distributions,
     upload_packages,
     validate_release_name,
@@ -127,44 +128,35 @@ class PackageStorageTest(unittest.TestCase):
     def labels(self, tag: str) -> set[str]:
         return {label for label, _ in self.api.releases.get(tag, {}).values()}
 
-    def test_test_branches_use_test_prefix(self) -> None:
-        main = "refs/heads/main"
-        self.assertEqual(get_tag_prefix(main, main), "")
-        self.assertEqual(get_tag_prefix("refs/heads/develop", "refs/heads/develop"), "")
-        self.assertEqual(get_tag_prefix(main, "refs/heads/develop"), "test-")
-        self.assertEqual(get_tag_prefix("refs/heads/feature", main), "test-")
-        # A tag with the name of the production branch is not the production branch.
-        self.assertEqual(get_tag_prefix("refs/tags/main", main), "test-")
-        self.assertEqual(get_tag_prefix("main", main), "test-")
-        self.assertEqual(get_tag_prefix("", main), "test-")
-        self.assertEqual(
-            PackageStore(self.api, "", TRUSTED_UPLOADER).get_release("jammy").tag,
-            "jammy",
-        )
-        self.assertEqual(self.store.get_release("jammy").tag, "test-jammy")
+    def test_test_runs_use_test_prefix_and_trust_the_workflow_token(self) -> None:
+        production = PackageStore.for_run(self.api, True)
+        self.assertEqual(production.get_release("jammy").tag, "jammy")
+        self.assertEqual(production.trusted_uploader, "sfg-apt-repo-uploader[bot]")
+        test = PackageStore.for_run(self.api, False)
+        self.assertEqual(test.get_release("jammy").tag, "test-jammy")
+        self.assertEqual(test.trusted_uploader, "github-actions[bot]")
 
     def test_repository_arguments_select_the_releases(self) -> None:
         parser = argparse.ArgumentParser()
         add_repository_arguments(parser)
-        options = [
-            "--repository=owner/name",
-            "--production-ref=refs/heads/develop",
-            "--trusted-uploader=uploader[bot]",
-        ]
+        options = ["--repository=owner/name"]
         store = PackageStore.from_arguments(
-            parser.parse_args([*options, "--ref=refs/heads/develop"])
+            parser.parse_args([*options, "--production=true"])
         )
         self.assertEqual(store.get_release("jammy").tag, "jammy")
-        self.assertEqual(store.trusted_uploader, "uploader[bot]")
+        self.assertEqual(store.trusted_uploader, "sfg-apt-repo-uploader[bot]")
         store = PackageStore.from_arguments(
-            parser.parse_args([*options, "--ref=refs/heads/main"])
+            parser.parse_args([*options, "--production=false"])
         )
         self.assertEqual(store.get_release("jammy").tag, "test-jammy")
-        with self.assertRaisesRegex(ReleaseError, "--trusted-uploader"):
+        # Anything else is refused, and the option is required.
+        with contextlib.redirect_stderr(io.StringIO()):
+            for arguments in ([*options, "--production=yes"], options):
+                with self.assertRaises(SystemExit):
+                    parser.parse_args(arguments)
+        with self.assertRaisesRegex(ReleaseError, "--repository"):
             PackageStore.from_arguments(
-                parser.parse_args(
-                    [*options[:2], "--trusted-uploader=", "--ref=refs/heads/develop"]
-                )
+                parser.parse_args(["--repository=", "--production=false"])
             )
 
     def test_distributions_exclude_shared_and_other_prefixes(self) -> None:

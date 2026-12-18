@@ -10,11 +10,9 @@ Usage:
     release_assets.py <repository options> list-distributions
 
 The repository options select the releases and are passed in by the workflow:
-    --repository <owner/name> --ref <full ref> --production-ref <full ref>
-    --trusted-uploader <login>
-The production ref (e.g. "refs/heads/main") uses the production releases, every other ref the test
-releases, including a tag with the same name. The
-GitHub CLI reads its token from GH_TOKEN.
+    --repository <owner/name> --production <true|false>
+Production runs use the production releases, test runs the test releases. The GitHub CLI reads its
+token from GH_TOKEN.
 
 --distributions is the list of distributions, usually "distributions.txt". Both commands fail if the
 release of a listed distribution or the shared release is missing. Only upload on a test branch
