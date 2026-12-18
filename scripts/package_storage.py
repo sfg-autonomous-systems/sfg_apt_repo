@@ -15,12 +15,13 @@ is compared with the asset digest (SHA-256). Existing assets are never overwritt
 Anyone with write access to the repository can upload release assets, so only assets uploaded by
 the uploader app are trusted: they block conflicting uploads and are the only ones published.
 
-Runs on the production branch (the repository's default branch) use the production releases.
-Every other branch, including an unknown one, uses releases with the "test-" tag prefix, e.g.
-"test-jammy".
+Production runs (the workflows decide: runs on the repository's default branch) use the production
+releases, whose assets are trusted if the uploader app uploaded them. Every other run uses releases
+with the "test-" tag prefix, e.g. "test-jammy", whose assets are trusted if the workflow's own token
+uploaded them.
 
-The repository, the production branch and the trusted uploader are passed in by the workflows,
-see add_repository_arguments(). The GitHub CLI reads its token from GH_TOKEN.
+The repository and whether the run is a production run are passed in by the workflows, see
+add_repository_arguments(). The GitHub CLI reads its token from GH_TOKEN.
 """
 
 import argparse
@@ -36,10 +37,20 @@ from enum import StrEnum, auto
 from pathlib import Path
 from typing import assert_never
 
-from debian_package import InvalidPackageError, compute_sha256, get_canonical_name
+from debian_package import (
+    InvalidPackageError,
+    compute_sha256,
+    get_canonical_name,
+    read_control_field,
+)
+from rosdep_index import get_ros_distribution
 
 SHARED_RELEASE_NAME = "shared"
 TEST_TAG_PREFIX = "test-"
+# GitHub shows uploads made with a GitHub App's token as "<app slug>[bot]", and uploads made with a
+# workflow's own token as "github-actions[bot]".
+PRODUCTION_UPLOADER = "sfg-apt-repo-uploader[bot]"
+TEST_UPLOADER = "github-actions[bot]"
 ASSET_LIMIT = 1000
 ASSET_WARNING_THRESHOLD = 900
 RELEASE_NAME_PATTERN = re.compile(r"^[a-z]+$")
@@ -281,11 +292,6 @@ class GitHubReleaseClient(ReleaseApi):
         )
 
 
-def get_tag_prefix(branch: str, production_branch: str) -> str:
-    """Return the tag prefix for a branch: none for the production branch, "test-" otherwise."""
-    return "" if branch == production_branch else TEST_TAG_PREFIX
-
-
 class PackageRelease:
     """One GitHub release holding packages for one Ubuntu version, e.g. "jammy".
 
@@ -435,19 +441,18 @@ class PackageStore:
     @classmethod
     def from_arguments(cls, arguments: argparse.Namespace) -> "PackageStore":
         """Return the store for the arguments added by add_repository_arguments()."""
-        for option, value in (
-            ("--repository", arguments.repository),
-            ("--branch", arguments.branch),
-            ("--production-branch", arguments.production_branch),
-            ("--trusted-uploader", arguments.trusted_uploader),
-        ):
-            if not value:
-                raise ReleaseError(f"{option} must not be empty.")
-        return cls(
-            GitHubReleaseClient(arguments.repository),
-            get_tag_prefix(arguments.branch, arguments.production_branch),
-            arguments.trusted_uploader,
+        if not arguments.repository:
+            raise ReleaseError("--repository must not be empty.")
+        return cls.for_run(
+            GitHubReleaseClient(arguments.repository), arguments.production == "true"
         )
+
+    @classmethod
+    def for_run(cls, api: ReleaseApi, production: bool) -> "PackageStore":
+        """Return the production store for a production run, the test store otherwise."""
+        if production:
+            return cls(api, "", PRODUCTION_UPLOADER)
+        return cls(api, TEST_TAG_PREFIX, TEST_UPLOADER)
 
     def get_release(self, name: str) -> PackageRelease:
         """Return the release with a name, e.g. "jammy" or "shared". It may not exist yet."""
@@ -475,20 +480,11 @@ def add_repository_arguments(parser: argparse.ArgumentParser) -> None:
         help="repository holding the package releases, e.g. sfg-autonomous-systems/sfg_apt_repo",
     )
     parser.add_argument(
-        "--branch",
+        "--production",
         required=True,
-        help="branch the workflow runs on: the production branch uses the production releases, "
-        "others the test releases",
-    )
-    parser.add_argument(
-        "--production-branch",
-        required=True,
-        help="branch that uses the production releases, usually the default branch",
-    )
-    parser.add_argument(
-        "--trusted-uploader",
-        required=True,
-        help="login whose assets are trusted, e.g. sfg-apt-repo-uploader[bot]",
+        choices=("true", "false"),
+        help="true for a production run, which uses the production releases and trusts the "
+        "uploader app; false for a test run, which uses the test releases",
     )
 
 
@@ -501,13 +497,22 @@ def validate_release_name(release_name: str) -> None:
 
 
 def upload_packages(
-    store: PackageStore, release_name: str, filepaths: list[Path]
+    store: PackageStore,
+    release_name: str,
+    filepaths: list[Path],
+    reserved_package_names: frozenset[str] = frozenset(),
+    ros_distributions: frozenset[str] | None = None,
 ) -> None:
     """Upload Debian packages to a release of the store.
 
     Every package is validated before anything is uploaded:
       - It must be a valid Debian package; it is uploaded under its canonical
         filename, which is also its label.
+      - Its name must not be one of reserved_package_names. Submissions pass the internal packages,
+        so only this repository can publish e.g. sfg-apt-source, which sets up every client.
+      - If ros_distributions is given, a ROS package "ros-<distro>-<name>" must be for one of them.
+        Publishing fails for a ROS distribution without rosdep rules, so such a package would block
+        every publish until it is deleted.
       - An asset with the same label and SHA-256 is skipped, so workflow retries succeed.
       - An asset with the same label but different content fails: the version must be bumped.
       - A different package with the same asset name after GitHub sanitization fails.
@@ -537,6 +542,26 @@ def upload_packages(
             filename = get_canonical_name(filepath)
         except InvalidPackageError as error:
             errors.append(str(error))
+            continue
+
+        package_name = read_control_field(filepath, "Package")
+        if package_name in reserved_package_names:
+            errors.append(
+                f"'{filename}' uses the name of the internal package '{package_name}'. "
+                "Internal packages are built by this repository and can't be submitted."
+            )
+            continue
+        ros_distribution = get_ros_distribution(package_name)
+        if (
+            ros_distributions is not None
+            and ros_distribution is not None
+            and ros_distribution not in ros_distributions
+        ):
+            errors.append(
+                f"'{filename}' is a package of the ROS distribution '{ros_distribution}', which "
+                "has no rosdep rules. Supported ROS distributions: "
+                f"{', '.join(sorted(ros_distributions))}. See 'Add a ROS Distribution' in the README."
+            )
             continue
 
         if filename in seen:

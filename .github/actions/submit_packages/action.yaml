@@ -1,5 +1,7 @@
 name: Submit Packages
-description: Uploads built Debian packages and requests processing by the central SFG APT repository.
+description: >-
+  Attests and uploads built Debian packages and requests processing by the central SFG APT
+  repository. The calling job needs the permissions "id-token: write" and "attestations: write".
 
 inputs:
   submitter_app_client_id:
@@ -64,6 +66,22 @@ runs:
         if-no-files-found: error
         retention-days: 1
 
+    # The attestations need the package files. With 'artifact_name', they are only in the artifact.
+    - name: Download Artifact
+      if: inputs.artifact_name != ''
+      uses: actions/download-artifact@v7
+      with:
+        name: ${{ inputs.artifact_name }}
+        path: ${{ runner.temp }}/sfg-apt-repo-submission
+
+    # GitHub signs an attestation of every package with the facts of this run, e.g. its full ref.
+    # The processing workflow only accepts packages whose attestation names a protected branch.
+    # Based on https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations.
+    - name: Attest Package(s)
+      uses: actions/attest@v4
+      with:
+        subject-path: ${{ inputs.path || format('{0}/sfg-apt-repo-submission/*.deb', runner.temp) }}
+
     - name: Generate Token
       id: generate-token
       uses: actions/create-github-app-token@v3
@@ -78,6 +96,10 @@ runs:
       env:
         GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         ARTIFACT_NAME_INPUT: ${{ inputs.artifact_name }}
+        # Inputs reach the shell only through environment variables, never via shell interpolation.
+        DISTRIBUTION_INPUT: ${{ inputs.distribution }}
+        SUBMITTING_REPOSITORY: ${{ github.repository }}
+        RUN_ID: ${{ github.run_id }}
         # The ref the caller pinned this action to (the part after "@" in "uses:").
         # We dispatch the processing workflow on the same ref in sfg_apt_repo, so
         # "@main" uploads to the production releases and any other branch
@@ -93,16 +115,16 @@ runs:
         # Either forward the caller's artifact name, or the one we just uploaded ourselves.
         artifact_name="${ARTIFACT_NAME_INPUT}"
         if [ -z "${artifact_name}" ]; then
-          artifact_name="deb-packages-${{ github.run_id }}"
+          artifact_name="deb-packages-${RUN_ID}"
         fi
 
         dispatch_output=$(gh workflow run process_submitted_packages.yaml \
           --repo "sfg-autonomous-systems/sfg_apt_repo" \
           --ref "${ACTION_REF}" \
           -f artifact_name="${artifact_name}" \
-          -f distribution="${{ inputs.distribution }}" \
-          -f repository="${{ github.repository }}" \
-          -f run_id="${{ github.run_id }}")
+          -f distribution="${DISTRIBUTION_INPUT}" \
+          -f repository="${SUBMITTING_REPOSITORY}" \
+          -f run_id="${RUN_ID}")
 
         workflow_id="${dispatch_output##*/}"
         if [[ ! "${workflow_id}" =~ ^[0-9]+$ ]]; then

@@ -22,23 +22,24 @@ permissions:
   contents: write
 
 env:
-  # Only release assets uploaded by this login are trusted. GitHub shows uploads made with a GitHub
-  # App's token as "<app slug>[bot]". The test releases of other branches are uploaded with the
-  # workflow's own token, shown as "github-actions[bot]".
-  # Pull requests read the releases of their target branch.
-  TRUSTED_UPLOADER: ${{ (github.base_ref || github.ref_name) == github.event.repository.default_branch && 'sfg-apt-repo-uploader[bot]' || 'github-actions[bot]' }}
+  # Production runs use the production releases and only trust assets uploaded by the uploader app.
+  # Test runs use the "test-" releases and trust the workflow's own token. Compare the full ref:
+  # "github.ref_name" is also "main" for a tag "main".
+  # Runs on the default branch are production runs. Pull requests read the releases of their target
+  # branch, so a pull request into the default branch reads the production releases, but never uploads.
+  PRODUCTION: ${{ (github.base_ref && format('refs/heads/{0}', github.base_ref) || github.ref) == format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
   build_internal_packages:
     runs-on: ubuntu-24.04
     # The uploader app secrets are environment secrets restricted to the default branch.
-    # Pull requests and other branches run without the environment.
-    environment: ${{ github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch && 'apt-repo-uploader' || '' }}
+    # Pull requests and other branches run without the environment. The env context isn't available here.
+    environment: ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && 'apt-repo-uploader' || '' }}
 
     steps:
       - name: Generate Token
         id: generate-token
-        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        if: github.event_name != 'pull_request' && env.PRODUCTION == 'true'
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ secrets.SFG_APT_REPO_UPLOADER_APP_CLIENT_ID }}
@@ -59,15 +60,12 @@ jobs:
       - name: Build and Upload Internal Packages
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token || github.token }}
-          BRANCH: ${{ github.base_ref || github.ref_name }}
           REPOSITORY: ${{ github.repository }}
-          PRODUCTION_BRANCH: ${{ github.event.repository.default_branch }}
           DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           DIFF_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           arguments=(
-            --repository "${REPOSITORY}" --branch "${BRANCH}"
-            --production-branch "${PRODUCTION_BRANCH}" --trusted-uploader "${TRUSTED_UPLOADER}"
+            --repository "${REPOSITORY}" --production "${PRODUCTION}"
             --distributions "distributions.txt" --diff-base "${DIFF_BASE}" --diff-head "${DIFF_HEAD}"
           )
           if [ "${{ github.event_name }}" != "pull_request" ]; then

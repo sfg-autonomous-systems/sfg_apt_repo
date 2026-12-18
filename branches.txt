@@ -1,0 +1,7 @@
+# Branches besides the default branch that submitting repositories may submit packages from, one per line.
+# Only list names whose creation is restricted for everyone with write access, e.g. by the organization
+# ruleset "Restrict Protected Branch Creation". Otherwise anyone with write access to a submitting
+# repository can create such a branch at an unreviewed commit and submit from it.
+humble
+kilted
+lyrical

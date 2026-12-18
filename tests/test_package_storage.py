@@ -8,7 +8,9 @@ Building test packages requires dpkg-deb, so run the tests on Ubuntu:
 """
 
 import argparse
+import contextlib
 import hashlib
+import io
 import shutil
 import subprocess
 import sys
@@ -19,7 +21,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import package_storage
-from debian_package import compute_sha256
+from debian_package import (
+    InvalidPackageError,
+    compute_sha256,
+    read_tree_package_names,
+)
 from package_storage import (
     SHARED_RELEASE_NAME,
     GitHubReleaseAsset,
@@ -31,7 +37,6 @@ from package_storage import (
     download_packages,
     ensure_releases_exist,
     get_github_release_asset_name,
-    get_tag_prefix,
     read_distributions,
     upload_packages,
     validate_release_name,
@@ -123,40 +128,35 @@ class PackageStorageTest(unittest.TestCase):
     def labels(self, tag: str) -> set[str]:
         return {label for label, _ in self.api.releases.get(tag, {}).values()}
 
-    def test_test_branches_use_test_prefix(self) -> None:
-        self.assertEqual(get_tag_prefix("main", "main"), "")
-        self.assertEqual(get_tag_prefix("develop", "develop"), "")
-        self.assertEqual(get_tag_prefix("main", "develop"), "test-")
-        self.assertEqual(get_tag_prefix("feature", "main"), "test-")
-        self.assertEqual(get_tag_prefix("", "main"), "test-")
-        self.assertEqual(
-            PackageStore(self.api, "", TRUSTED_UPLOADER).get_release("jammy").tag,
-            "jammy",
-        )
-        self.assertEqual(self.store.get_release("jammy").tag, "test-jammy")
+    def test_test_runs_use_test_prefix_and_trust_the_workflow_token(self) -> None:
+        production = PackageStore.for_run(self.api, True)
+        self.assertEqual(production.get_release("jammy").tag, "jammy")
+        self.assertEqual(production.trusted_uploader, "sfg-apt-repo-uploader[bot]")
+        test = PackageStore.for_run(self.api, False)
+        self.assertEqual(test.get_release("jammy").tag, "test-jammy")
+        self.assertEqual(test.trusted_uploader, "github-actions[bot]")
 
     def test_repository_arguments_select_the_releases(self) -> None:
         parser = argparse.ArgumentParser()
         add_repository_arguments(parser)
-        options = [
-            "--repository=owner/name",
-            "--production-branch=develop",
-            "--trusted-uploader=uploader[bot]",
-        ]
+        options = ["--repository=owner/name"]
         store = PackageStore.from_arguments(
-            parser.parse_args([*options, "--branch=develop"])
+            parser.parse_args([*options, "--production=true"])
         )
         self.assertEqual(store.get_release("jammy").tag, "jammy")
-        self.assertEqual(store.trusted_uploader, "uploader[bot]")
+        self.assertEqual(store.trusted_uploader, "sfg-apt-repo-uploader[bot]")
         store = PackageStore.from_arguments(
-            parser.parse_args([*options, "--branch=main"])
+            parser.parse_args([*options, "--production=false"])
         )
         self.assertEqual(store.get_release("jammy").tag, "test-jammy")
-        with self.assertRaisesRegex(ReleaseError, "--trusted-uploader"):
+        # Anything else is refused, and the option is required.
+        with contextlib.redirect_stderr(io.StringIO()):
+            for arguments in ([*options, "--production=yes"], options):
+                with self.assertRaises(SystemExit):
+                    parser.parse_args(arguments)
+        with self.assertRaisesRegex(ReleaseError, "--repository"):
             PackageStore.from_arguments(
-                parser.parse_args(
-                    [*options[:2], "--trusted-uploader=", "--branch=develop"]
-                )
+                parser.parse_args(["--repository=", "--production=false"])
             )
 
     def test_distributions_exclude_shared_and_other_prefixes(self) -> None:
@@ -241,6 +241,73 @@ class PackageStorageTest(unittest.TestCase):
         shutil.copyfile(package, copy)
         with self.assertRaises(ReleaseError):
             upload_packages(self.store, "jammy", [package, copy])
+
+    def test_reserved_package_name_blocks_the_whole_upload(self) -> None:
+        # E.g. a submitted sfg-apt-source with a higher version would replace the bootstrap package.
+        packages = [self.build("demo", "1.0.0"), self.build("sfg-apt-source", "99.0.0")]
+        with self.assertRaisesRegex(ReleaseError, "internal package 'sfg-apt-source'"):
+            upload_packages(
+                self.store,
+                "jammy",
+                packages,
+                reserved_package_names=frozenset(
+                    {"sfg-apt-source", "sfg-rosdep-index"}
+                ),
+            )
+        self.assertEqual(self.api.uploads, 0)
+
+    def test_other_package_names_are_not_reserved(self) -> None:
+        upload_packages(
+            self.store,
+            "jammy",
+            [self.build("sfg-apt-source-extra", "1.0.0")],
+            reserved_package_names=frozenset({"sfg-apt-source"}),
+        )
+        self.assertEqual(
+            self.labels("test-jammy"), {"sfg-apt-source-extra_1.0.0_all.deb"}
+        )
+
+    def test_ros_package_of_unknown_ros_distribution_blocks_the_whole_upload(
+        self,
+    ) -> None:
+        # Publishing fails for a ROS distribution without rosdep rules, so this would block every publish.
+        packages = [
+            self.build("ros-humble-demo", "1.0.0"),
+            self.build("ros-foo-demo", "1.0.0"),
+        ]
+        with self.assertRaisesRegex(ReleaseError, "ROS distribution 'foo'"):
+            upload_packages(
+                self.store, "jammy", packages, ros_distributions=frozenset({"humble"})
+            )
+        self.assertEqual(self.api.uploads, 0)
+
+    def test_ros_packages_of_listed_ros_distributions_and_other_packages_are_uploaded(
+        self,
+    ) -> None:
+        upload_packages(
+            self.store,
+            "jammy",
+            [self.build("ros-humble-demo", "1.0.0"), self.build("demo", "1.0.0")],
+            ros_distributions=frozenset({"humble"}),
+        )
+        self.assertEqual(
+            self.labels("test-jammy"),
+            {"ros-humble-demo_1.0.0_all.deb", "demo_1.0.0_all.deb"},
+        )
+
+    def test_internal_packages_of_this_repository_are_found(self) -> None:
+        source_directory = Path(__file__).resolve().parent.parent / "src"
+        self.assertEqual(
+            read_tree_package_names(source_directory),
+            {"sfg-apt-source", "sfg-rosdep-index"},
+        )
+
+    def test_internal_packages_must_exist(self) -> None:
+        with self.assertRaisesRegex(InvalidPackageError, "is not a directory"):
+            read_tree_package_names(self.directory / "missing")
+        (self.directory / "empty").mkdir()
+        with self.assertRaisesRegex(InvalidPackageError, "has no package trees"):
+            read_tree_package_names(self.directory / "empty")
 
     def test_asset_limit(self) -> None:
         self.api.create_release("test-jammy")
