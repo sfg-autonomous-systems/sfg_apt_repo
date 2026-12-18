@@ -96,6 +96,10 @@ runs:
       env:
         GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         ARTIFACT_NAME_INPUT: ${{ inputs.artifact_name }}
+        # Inputs reach the shell only through environment variables, never via shell interpolation.
+        DISTRIBUTION_INPUT: ${{ inputs.distribution }}
+        SUBMITTING_REPOSITORY: ${{ github.repository }}
+        RUN_ID: ${{ github.run_id }}
         # The ref the caller pinned this action to (the part after "@" in "uses:").
         # We dispatch the processing workflow on the same ref in sfg_apt_repo, so
         # "@main" uploads to the production releases and any other branch
@@ -111,16 +115,16 @@ runs:
         # Either forward the caller's artifact name, or the one we just uploaded ourselves.
         artifact_name="${ARTIFACT_NAME_INPUT}"
         if [ -z "${artifact_name}" ]; then
-          artifact_name="deb-packages-${{ github.run_id }}"
+          artifact_name="deb-packages-${RUN_ID}"
         fi
 
         dispatch_output=$(gh workflow run process_submitted_packages.yaml \
           --repo "sfg-autonomous-systems/sfg_apt_repo" \
           --ref "${ACTION_REF}" \
           -f artifact_name="${artifact_name}" \
-          -f distribution="${{ inputs.distribution }}" \
-          -f repository="${{ github.repository }}" \
-          -f run_id="${{ github.run_id }}")
+          -f distribution="${DISTRIBUTION_INPUT}" \
+          -f repository="${SUBMITTING_REPOSITORY}" \
+          -f run_id="${RUN_ID}")
 
         workflow_id="${dispatch_output##*/}"
         if [[ ! "${workflow_id}" =~ ^[0-9]+$ ]]; then
