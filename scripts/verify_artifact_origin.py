@@ -19,6 +19,12 @@ certificate says that:
       e.g. "pull_request", which runs a merge commit,
     - the run's ref is a branch ("refs/heads/..."), and that branch is protected.
 
+The branch must also be the repository's default branch or listed in "branches.txt".
+Rulesets also protect names that don't exist yet, e.g. "lyrical" or "release/*", and unless they
+restrict creations, anyone with write access can create such a branch at an unreviewed commit. The
+default branch already exists and can't be deleted, and the listed names are restricted by the
+organization's rulesets.
+
 The full ref matters: a run on a tag "main" reports "main" as its head branch in the API, and the
 tag can point at any commit, e.g. one inside a merged pull request that was never reviewed on its
 own. A run on a branch always runs the commit that a push or a merge made the branch's head, or
@@ -26,7 +32,8 @@ for a manual run the head at that time. The branch name is validated before it i
 the API reads "main#x" as "main", because "#" starts the URL fragment.
 
 Usage:
-    verify_artifact_origin.py --repository <owner/name> --run-id <run ID> <package.deb>...
+    verify_artifact_origin.py --repository <owner/name> --run-id <run ID>
+        --branches <file> <package.deb>...
 
 The GitHub CLI reads its token from GH_TOKEN.
 """
@@ -159,10 +166,35 @@ def get_branch_name(
     return branch_name
 
 
+def parse_submitting_branches(content: str) -> frozenset[str]:
+    """Return the branch names in the content of a branches file.
+
+    One name per line; empty lines and lines starting with "#" are ignored.
+    """
+    names = set()
+    for line in content.splitlines():
+        name = line.strip()
+        if not name or name.startswith("#"):
+            continue
+        if not BRANCH_NAME_PATTERN.match(name):
+            raise ArtifactOriginError(
+                f"Invalid branch name '{name}' in the branches file."
+            )
+        names.add(name)
+    return frozenset(names)
+
+
 def verify_artifact_origin(
-    api: GitHubApi, repository: str, run_id: str, packages: list[Path]
+    api: GitHubApi,
+    repository: str,
+    run_id: str,
+    packages: list[Path],
+    submitting_branches: frozenset[str],
 ) -> str:
-    """Return the protected branch the packages were built on, or raise ArtifactOriginError."""
+    """Return the protected branch the packages were built on, or raise ArtifactOriginError.
+
+    The branch must be the repository's default branch or one of submitting_branches.
+    """
     if not REPOSITORY_PATTERN.match(repository):
         raise ArtifactOriginError(f"Invalid repository '{repository}'.")
     if not RUN_ID_PATTERN.match(run_id):
@@ -200,6 +232,17 @@ def verify_artifact_origin(
         )
     branch_name = branch_names.pop()
 
+    if branch_name not in submitting_branches:
+        repository_info = api.get(f"repos/{repository}")
+        if repository_info is None:
+            raise ArtifactOriginError(f"Repository '{repository}' doesn't exist.")
+        if branch_name != repository_info.get("default_branch"):
+            raise ArtifactOriginError(
+                f"Branch '{branch_name}' of '{repository}' is neither the default branch nor "
+                "listed in 'branches.txt'. Submit from the default branch, or list "
+                "the branch there and restrict its creation, see the README."
+            )
+
     branch = api.get(f"repos/{repository}/branches/{branch_name}")
     if branch is None or branch.get("name") != branch_name:
         raise ArtifactOriginError(f"'{branch_name}' is not a branch of '{repository}'.")
@@ -220,6 +263,13 @@ def main() -> None:
     parser.add_argument(
         "--run-id", required=True, help="ID of the run that uploaded the artifact"
     )
+    parser.add_argument(
+        "--branches",
+        required=True,
+        type=Path,
+        help="file listing the branches besides the default branch that may submit, e.g. "
+        "branches.txt",
+    )
     parser.add_argument("packages", nargs="*", type=Path, help="submitted packages")
     arguments = parser.parse_args()
 
@@ -229,6 +279,7 @@ def main() -> None:
             arguments.repository,
             arguments.run_id,
             arguments.packages,
+            parse_submitting_branches(arguments.branches.read_text()),
         )
     except ArtifactOriginError as error:
         print(f"Error: {error}", file=sys.stderr)

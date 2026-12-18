@@ -112,8 +112,9 @@ jobs:
             --dir "./submitted_packages"
 
       # Only the default branch uploads to the production releases, so only it requires packages built by
-      # a run on a protected branch, proven by their attestations. Other branches accept packages from
-      # unprotected branches, so submissions can be tested. The downloaded files aren't used before this.
+      # a run on a protected branch, proven by their attestations. That branch must be the submitting
+      # repository's default branch or listed in "branches.txt". Other branches accept packages
+      # from unprotected branches, so submissions can be tested. The downloaded files aren't used before this.
       - name: Verify Artifact Origin
         if: env.PRODUCTION == 'true'
         env:
@@ -123,7 +124,7 @@ jobs:
         run: |
           shopt -s nullglob
           "scripts/verify_artifact_origin.py" --repository "${REPOSITORY}" --run-id "${RUN_ID}" \
-            "submitted_packages/"*.deb
+            --branches "branches.txt" "submitted_packages/"*.deb
 
       # 'shared' stores the packages once in the shared release, which is published into every distribution.
       - name: Upload Packages to Release

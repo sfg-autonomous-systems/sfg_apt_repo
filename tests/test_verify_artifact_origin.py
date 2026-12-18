@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from verify_artifact_origin import (
     ArtifactOriginError,
     GitHubApi,
+    parse_submitting_branches,
     verify_artifact_origin,
 )
 
@@ -21,6 +22,8 @@ REPOSITORY = "sfg-autonomous-systems/worker"
 RUN_ID = "42"
 PACKAGE = Path("submitted_packages/demo_1.0.0_all.deb")
 OTHER_PACKAGE = Path("submitted_packages/other_1.0.0_all.deb")
+SUBMITTING_BRANCHES = frozenset({"lyrical"})
+BRANCHES_FILE = Path(__file__).resolve().parent.parent / "branches.txt"
 
 
 def make_certificate(**changes: Any) -> dict[str, Any]:
@@ -66,13 +69,15 @@ class FakeGitHubApi(GitHubApi):
 def make_api(
     *certificates: dict[str, Any], branch_name: str = "main", protected: bool = True
 ) -> FakeGitHubApi:
-    """A repository with a branch, and PACKAGE attested with the certificates."""
+    """A repository with the default branch "main" and a branch, and PACKAGE attested with the
+    certificates."""
     return FakeGitHubApi(
         {
+            f"repos/{REPOSITORY}": {"default_branch": "main"},
             f"repos/{REPOSITORY}/branches/{branch_name}": {
                 "name": branch_name,
                 "protected": protected,
-            }
+            },
         },
         {PACKAGE: list(certificates) or [make_certificate()]},
     )
@@ -81,7 +86,11 @@ def make_api(
 class VerifyArtifactOriginTest(unittest.TestCase):
     def verify(self, api: FakeGitHubApi, packages: list[Path] | None = None) -> str:
         return verify_artifact_origin(
-            api, REPOSITORY, RUN_ID, [PACKAGE] if packages is None else packages
+            api,
+            REPOSITORY,
+            RUN_ID,
+            [PACKAGE] if packages is None else packages,
+            SUBMITTING_BRANCHES,
         )
 
     def assert_rejected(
@@ -190,8 +199,47 @@ class VerifyArtifactOriginTest(unittest.TestCase):
                 self.assert_rejected(api, "invalid branch")
                 self.assertEqual(api.requests, [f"verify {PACKAGE.name} {REPOSITORY}"])
 
+    def test_accepts_listed_branch(self) -> None:
+        api = make_api(
+            make_certificate(sourceRepositoryRef="refs/heads/lyrical"),
+            branch_name="lyrical",
+        )
+        self.assertEqual(self.verify(api), "lyrical")
+        # The default branch is only looked up for branches that aren't listed.
+        self.assertNotIn(f"repos/{REPOSITORY}", api.requests)
+
+    def test_rejects_protected_branch_neither_default_nor_listed(self) -> None:
+        # E.g. a new branch protected by a ruleset for "release/*" that doesn't restrict creations.
+        api = make_api(
+            make_certificate(sourceRepositoryRef="refs/heads/release/1"),
+            branch_name="release/1",
+        )
+        self.assert_rejected(api, "neither the default branch nor listed")
+        self.assertNotIn(f"repos/{REPOSITORY}/branches/release/1", api.requests)
+
+    def test_rejects_default_branch_of_missing_repository(self) -> None:
+        api = make_api()
+        del api.responses[f"repos/{REPOSITORY}"]
+        self.assert_rejected(api, "doesn't exist")
+
+    def test_parses_submitting_branches(self) -> None:
+        self.assertEqual(
+            parse_submitting_branches("# comment\n\n humble \nrelease/1\n"),
+            frozenset({"humble", "release/1"}),
+        )
+        for name in ("main#x", "ma%69n"):
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ArtifactOriginError, "Invalid branch name"),
+            ):
+                parse_submitting_branches(name)
+
+    def test_branches_file_is_valid(self) -> None:
+        self.assertTrue(parse_submitting_branches(BRANCHES_FILE.read_text()))
+
     def test_rejects_branch_with_other_name(self) -> None:
         api = make_api(make_certificate(sourceRepositoryRef="refs/heads/feature"))
+        api.responses[f"repos/{REPOSITORY}"] = {"default_branch": "feature"}
         api.responses[f"repos/{REPOSITORY}/branches/feature"] = {
             "name": "main",
             "protected": True,
@@ -199,8 +247,8 @@ class VerifyArtifactOriginTest(unittest.TestCase):
         self.assert_rejected(api, "'feature' is not a branch")
 
     def test_rejects_deleted_branch(self) -> None:
-        api = make_api(make_certificate(sourceRepositoryRef="refs/heads/feature"))
-        self.assert_rejected(api, "'feature' is not a branch")
+        api = make_api(make_certificate(sourceRepositoryRef="refs/heads/lyrical"))
+        self.assert_rejected(api, "'lyrical' is not a branch")
 
     def test_rejects_unprotected_branch(self) -> None:
         self.assert_rejected(make_api(protected=False), "is not protected")
@@ -211,9 +259,13 @@ class VerifyArtifactOriginTest(unittest.TestCase):
     def test_rejects_invalid_arguments(self) -> None:
         api = make_api()
         with self.assertRaisesRegex(ArtifactOriginError, "Invalid repository"):
-            verify_artifact_origin(api, "worker", RUN_ID, [PACKAGE])
+            verify_artifact_origin(
+                api, "worker", RUN_ID, [PACKAGE], SUBMITTING_BRANCHES
+            )
         with self.assertRaisesRegex(ArtifactOriginError, "Invalid run ID"):
-            verify_artifact_origin(api, REPOSITORY, "42/../1", [PACKAGE])
+            verify_artifact_origin(
+                api, REPOSITORY, "42/../1", [PACKAGE], SUBMITTING_BRANCHES
+            )
         self.assertEqual(api.requests, [])
 
 
