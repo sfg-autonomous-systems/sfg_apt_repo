@@ -22,7 +22,7 @@ from debian_package import read_control_field
 from package_storage import SHARED_RELEASE_NAME, PackageStore, upload_packages
 from test_package_storage import TRUSTED_UPLOADER, FakeGitHubReleaseClient
 
-DISTRIBUTIONS = ["jammy", "noble"]
+DISTRIBUTIONS = frozenset({"jammy", "noble"})
 
 
 def extract(filepath: Path, member: str) -> bytes:
@@ -120,7 +120,7 @@ class BuildInternalPackagesTest(unittest.TestCase):
         self.api.create_release("test-resolute")
         names = self.built_names(
             build_internal_packages.build_packages(
-                self.store, [*DISTRIBUTIONS, "resolute"]
+                self.store, DISTRIBUTIONS | {"resolute"}
             )
         )
         self.assertEqual(names, {"resolute": ["sfg-apt-source_1.0.0~resolute_all.deb"]})
@@ -169,27 +169,19 @@ class BuildInternalPackagesTest(unittest.TestCase):
         git("commit", "--message", "Add jammy")
         with_jammy = git("rev-parse", "HEAD")
 
-        with (
-            mock.patch.object(
-                build_internal_packages, "REPOSITORY_DIRECTORY", repository
-            ),
-            mock.patch.object(
-                build_internal_packages, "DISTRIBUTIONS_FILEPATH", filepath
-            ),
+        for diff_base, expected in (
+            (without_file, {"jammy", "noble"}),
+            (with_jammy, {"noble"}),
+            ("", set()),  # Manual run.
+            ("0" * 40, set()),  # First push of a branch.
         ):
-            for diff_base, expected in (
-                (without_file, ["jammy", "noble"]),
-                (with_jammy, ["noble"]),
-                ("", []),  # Manual run.
-                ("0" * 40, []),  # First push of a branch.
-            ):
-                with self.subTest(diff_base=diff_base):
-                    self.assertEqual(
-                        build_internal_packages.list_new_distributions(
-                            ["jammy", "noble"], diff_base
-                        ),
-                        expected,
-                    )
+            with self.subTest(diff_base=diff_base):
+                self.assertEqual(
+                    build_internal_packages.list_new_distributions(
+                        DISTRIBUTIONS, filepath, diff_base
+                    ),
+                    expected,
+                )
 
 
 if __name__ == "__main__":
