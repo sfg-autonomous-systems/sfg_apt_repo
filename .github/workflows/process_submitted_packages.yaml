@@ -99,17 +99,6 @@ jobs:
           private-key: ${{ secrets.SFG_APT_REPO_UPLOADER_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
 
-      # Only the default branch uploads to the production releases, so only it requires packages built from
-      # the code of a protected branch. Other branches accept packages from unprotected branches, so
-      # submissions can be tested. Verify before downloading anything.
-      - name: Verify Artifact Origin
-        if: env.PRODUCTION == 'true'
-        env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-          REPOSITORY: ${{ inputs.repository }}
-          RUN_ID: ${{ inputs.run_id }}
-        run: scripts/verify_artifact_origin.py --repository "${REPOSITORY}" --run-id "${RUN_ID}"
-
       - name: Download Submitted Package(s)
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token || github.token }}
@@ -121,6 +110,20 @@ jobs:
             --repo "${REPOSITORY}" \
             --name "${ARTIFACT_NAME}" \
             --dir "./submitted_packages"
+
+      # Only the default branch uploads to the production releases, so only it requires packages built by
+      # a run on a protected branch, proven by their attestations. Other branches accept packages from
+      # unprotected branches, so submissions can be tested. The downloaded files aren't used before this.
+      - name: Verify Artifact Origin
+        if: env.PRODUCTION == 'true'
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          REPOSITORY: ${{ inputs.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          shopt -s nullglob
+          "scripts/verify_artifact_origin.py" --repository "${REPOSITORY}" --run-id "${RUN_ID}" \
+            "submitted_packages/"*.deb
 
       # 'shared' stores the packages once in the shared release, which is published into every distribution.
       - name: Upload Packages to Release

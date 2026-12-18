@@ -1,5 +1,7 @@
 name: Submit Packages
-description: Uploads built Debian packages and requests processing by the central SFG APT repository.
+description: >-
+  Attests and uploads built Debian packages and requests processing by the central SFG APT
+  repository. The calling job needs the permissions "id-token: write" and "attestations: write".
 
 inputs:
   submitter_app_client_id:
@@ -63,6 +65,22 @@ runs:
         path: ${{ inputs.path }}
         if-no-files-found: error
         retention-days: 1
+
+    # The attestations need the package files. With 'artifact_name', they are only in the artifact.
+    - name: Download Artifact
+      if: inputs.artifact_name != ''
+      uses: actions/download-artifact@v7
+      with:
+        name: ${{ inputs.artifact_name }}
+        path: ${{ runner.temp }}/sfg-apt-repo-submission
+
+    # GitHub signs an attestation of every package with the facts of this run, e.g. its full ref.
+    # The processing workflow only accepts packages whose attestation names a protected branch.
+    # Based on https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations.
+    - name: Attest Package(s)
+      uses: actions/attest@v4
+      with:
+        subject-path: ${{ inputs.path || format('{0}/sfg-apt-repo-submission/*.deb', runner.temp) }}
 
     - name: Generate Token
       id: generate-token

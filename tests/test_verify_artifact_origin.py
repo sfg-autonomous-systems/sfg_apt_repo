@@ -19,90 +19,145 @@ from verify_artifact_origin import (
 
 REPOSITORY = "sfg-autonomous-systems/worker"
 RUN_ID = "42"
-BRANCH_SHA = "a" * 40
-OLD_SHA = "b" * 40
-OTHER_SHA = "c" * 40
+PACKAGE = Path("submitted_packages/demo_1.0.0_all.deb")
+OTHER_PACKAGE = Path("submitted_packages/other_1.0.0_all.deb")
+
+
+def make_certificate(**changes: Any) -> dict[str, Any]:
+    """The certificate fields of an attestation, as "gh attestation verify" returns them."""
+    certificate = {
+        "sourceRepositoryURI": f"https://github.com/{REPOSITORY}",
+        "sourceRepositoryRef": "refs/heads/main",
+        "buildTrigger": "push",
+        "runInvocationURI": f"https://github.com/{REPOSITORY}/actions/runs/{RUN_ID}/attempts/1",
+    }
+    certificate.update(changes)
+    return certificate
 
 
 class FakeGitHubApi(GitHubApi):
-    """Answers GET requests from a dict of endpoint -> JSON object; unknown endpoints are 404."""
+    """Answers GET requests from a dict of endpoint -> JSON object, unknown ones are 404.
 
-    def __init__(self, responses: dict[str, dict[str, Any]]) -> None:
+    Packages without certificates have no valid attestation.
+    """
+
+    def __init__(
+        self,
+        responses: dict[str, dict[str, Any]],
+        certificates: dict[Path, list[dict[str, Any]]],
+    ) -> None:
         self.responses = responses
+        self.certificates = certificates
         self.requests: list[str] = []
 
     def get(self, endpoint: str) -> dict[str, Any] | None:
         self.requests.append(endpoint)
         return self.responses.get(endpoint)
 
-
-def make_run(**changes: Any) -> dict[str, Any]:
-    run = {
-        "event": "push",
-        "head_branch": "main",
-        "head_sha": BRANCH_SHA,
-        "head_repository": {"full_name": REPOSITORY},
-    }
-    run.update(changes)
-    return run
+    def verify_attestations(
+        self, package: Path, repository: str
+    ) -> list[dict[str, Any]]:
+        self.requests.append(f"verify {package.name} {repository}")
+        if not self.certificates.get(package):
+            raise ArtifactOriginError(f"'{package.name}' has no valid attestation.")
+        return self.certificates[package]
 
 
 def make_api(
-    run: dict[str, Any],
-    branch_name: str = "main",
-    protected: bool = True,
-    comparisons: dict[str, str] | None = None,
+    *certificates: dict[str, Any], branch_name: str = "main", protected: bool = True
 ) -> FakeGitHubApi:
-    """A repository with one branch at BRANCH_SHA and OLD_SHA as its ancestor."""
-    if comparisons is None:
-        comparisons = {
-            BRANCH_SHA: "identical",
-            OLD_SHA: "behind",
-            OTHER_SHA: "diverged",
-        }
-    responses: dict[str, dict[str, Any]] = {
-        f"repos/{REPOSITORY}/actions/runs/{RUN_ID}": run,
-        f"repos/{REPOSITORY}/branches/{branch_name}": {
-            "name": branch_name,
-            "protected": protected,
-            "commit": {"sha": BRANCH_SHA},
+    """A repository with a branch, and PACKAGE attested with the certificates."""
+    return FakeGitHubApi(
+        {
+            f"repos/{REPOSITORY}/branches/{branch_name}": {
+                "name": branch_name,
+                "protected": protected,
+            }
         },
-    }
-    for sha, status in comparisons.items():
-        responses[f"repos/{REPOSITORY}/compare/{BRANCH_SHA}...{sha}"] = {
-            "status": status
-        }
-    return FakeGitHubApi(responses)
+        {PACKAGE: list(certificates) or [make_certificate()]},
+    )
 
 
 class VerifyArtifactOriginTest(unittest.TestCase):
-    def assert_rejected(self, api: FakeGitHubApi, message: str) -> None:
-        """Assert that the check rejects the run for the expected reason.
-
-        message is a regular expression that the error message must include (re.search), so
-        escape characters like "(". It proves the run was rejected by the intended check, not
-        by an earlier one.
-        """
-        with self.assertRaisesRegex(ArtifactOriginError, message):
-            verify_artifact_origin(api, REPOSITORY, RUN_ID)
-
-    def test_accepts_head_of_protected_branch(self) -> None:
-        self.assertEqual(
-            verify_artifact_origin(make_api(make_run()), REPOSITORY, RUN_ID), "main"
+    def verify(self, api: FakeGitHubApi, packages: list[Path] | None = None) -> str:
+        return verify_artifact_origin(
+            api, REPOSITORY, RUN_ID, [PACKAGE] if packages is None else packages
         )
 
-    def test_accepts_ancestor_of_protected_branch(self) -> None:
-        # E.g. a re-run of an older push after the branch moved on.
-        api = make_api(make_run(head_sha=OLD_SHA))
-        self.assertEqual(verify_artifact_origin(api, REPOSITORY, RUN_ID), "main")
+    def assert_rejected(
+        self, api: FakeGitHubApi, message: str, packages: list[Path] | None = None
+    ) -> None:
+        """Assert that the check rejects the packages for the expected reason.
+
+        message is a regular expression that the error message must include (re.search), so
+        escape characters like "(". It proves the packages were rejected by the intended check,
+        not by an earlier one.
+        """
+        with self.assertRaisesRegex(ArtifactOriginError, message):
+            self.verify(api, packages)
+
+    def test_accepts_push_to_protected_branch(self) -> None:
+        self.assertEqual(self.verify(make_api()), "main")
 
     def test_accepts_manual_runs(self) -> None:
-        api = make_api(make_run(event="workflow_dispatch"))
-        self.assertEqual(verify_artifact_origin(api, REPOSITORY, RUN_ID), "main")
+        api = make_api(make_certificate(buildTrigger="workflow_dispatch"))
+        self.assertEqual(self.verify(api), "main")
 
-    def test_accepts_repository_name_in_other_case(self) -> None:
-        api = make_api(make_run(head_repository={"full_name": REPOSITORY.upper()}))
-        self.assertEqual(verify_artifact_origin(api, REPOSITORY, RUN_ID), "main")
+    def test_accepts_reruns_and_repository_name_in_other_case(self) -> None:
+        url = f"https://github.com/{REPOSITORY.upper()}"
+        api = make_api(
+            make_certificate(
+                sourceRepositoryURI=url,
+                runInvocationURI=f"{url}/actions/runs/{RUN_ID}/attempts/3",
+            )
+        )
+        self.assertEqual(self.verify(api), "main")
+
+    def test_ignores_attestations_of_other_runs(self) -> None:
+        # The same file can be attested by other runs, e.g. on an unprotected branch.
+        api = make_api(
+            make_certificate(
+                sourceRepositoryRef="refs/heads/feature",
+                runInvocationURI=f"https://github.com/{REPOSITORY}/actions/runs/7/attempts/1",
+            ),
+            make_certificate(),
+        )
+        self.assertEqual(self.verify(api), "main")
+
+    def test_checks_every_package(self) -> None:
+        api = make_api()
+        api.certificates[OTHER_PACKAGE] = [make_certificate()]
+        self.assertEqual(self.verify(api, [PACKAGE, OTHER_PACKAGE]), "main")
+        api.certificates[OTHER_PACKAGE] = []
+        self.assert_rejected(
+            api,
+            "'other_1.0.0_all.deb' has no valid attestation",
+            [PACKAGE, OTHER_PACKAGE],
+        )
+
+    def test_rejects_package_without_attestation_of_the_run(self) -> None:
+        for run in ("4", "421", "42/attempts/1/../../7"):
+            with self.subTest(run=run):
+                api = make_api(
+                    make_certificate(
+                        runInvocationURI=f"https://github.com/{REPOSITORY}/actions/runs/{run}/attempts/1"
+                    )
+                )
+                self.assert_rejected(api, "has no attestation of run 42")
+
+    def test_rejects_attestation_of_a_run_in_another_repository(self) -> None:
+        api = make_api(
+            make_certificate(
+                runInvocationURI="https://github.com/attacker/worker/actions/runs/42/attempts/1"
+            )
+        )
+        self.assert_rejected(api, "has no attestation of run 42")
+
+    def test_rejects_code_of_forks(self) -> None:
+        api = make_api(
+            make_certificate(sourceRepositoryURI="https://github.com/attacker/worker")
+        )
+        self.assert_rejected(api, "built from 'https://github.com/attacker/worker'")
 
     def test_rejects_other_events(self) -> None:
         for event in (
@@ -113,72 +168,52 @@ class VerifyArtifactOriginTest(unittest.TestCase):
             "",
         ):
             with self.subTest(event=event):
-                self.assert_rejected(make_api(make_run(event=event)), "was started by")
+                api = make_api(make_certificate(buildTrigger=event))
+                self.assert_rejected(api, "started by")
 
-    def test_rejects_runs_of_forks(self) -> None:
-        api = make_api(make_run(head_repository={"full_name": "attacker/worker"}))
-        self.assert_rejected(api, "built code of 'attacker/worker'")
-
-    def test_rejects_missing_head_repository(self) -> None:
-        self.assert_rejected(
-            make_api(make_run(head_repository=None)), "built code of ''"
-        )
+    def test_rejects_runs_on_tags(self) -> None:
+        # The API reports "main" as the head branch of a run on a tag "main". The certificate has
+        # the full ref.
+        for ref in ("refs/tags/main", "refs/pull/1/merge", "main", ""):
+            with self.subTest(ref=ref):
+                api = make_api(make_certificate(sourceRepositoryRef=ref))
+                self.assert_rejected(api, "which is not a branch")
+                self.assertNotIn(f"repos/{REPOSITORY}/branches/main", api.requests)
 
     def test_rejects_branch_names_with_url_characters(self) -> None:
         # The API would read "main#x" as "main" and report the protected branch.
         for name in ("main#x", "ma%69n", "main?x", "main x", ""):
             with self.subTest(name=name):
-                api = make_api(make_run(head_branch=name))
-                self.assert_rejected(api, "invalid head branch")
-                self.assertEqual(
-                    api.requests, [f"repos/{REPOSITORY}/actions/runs/{RUN_ID}"]
+                api = make_api(
+                    make_certificate(sourceRepositoryRef=f"refs/heads/{name}")
                 )
+                self.assert_rejected(api, "invalid branch")
+                self.assertEqual(api.requests, [f"verify {PACKAGE.name} {REPOSITORY}"])
 
     def test_rejects_branch_with_other_name(self) -> None:
-        api = make_api(make_run(head_branch="feature"))
+        api = make_api(make_certificate(sourceRepositoryRef="refs/heads/feature"))
         api.responses[f"repos/{REPOSITORY}/branches/feature"] = {
             "name": "main",
             "protected": True,
-            "commit": {"sha": BRANCH_SHA},
         }
         self.assert_rejected(api, "'feature' is not a branch")
 
-    def test_rejects_unknown_branch(self) -> None:
-        # E.g. a run on a tag that has no branch with the same name.
-        self.assert_rejected(
-            make_api(make_run(head_branch="v1.0")), "'v1.0' is not a branch"
-        )
+    def test_rejects_deleted_branch(self) -> None:
+        api = make_api(make_certificate(sourceRepositoryRef="refs/heads/feature"))
+        self.assert_rejected(api, "'feature' is not a branch")
 
     def test_rejects_unprotected_branch(self) -> None:
-        self.assert_rejected(make_api(make_run(), protected=False), "is not protected")
+        self.assert_rejected(make_api(protected=False), "is not protected")
 
-    def test_rejects_commit_not_on_branch(self) -> None:
-        # E.g. a run on a tag named "main", or on a branch that was force-pushed away.
-        api = make_api(make_run(head_sha=OTHER_SHA))
-        self.assert_rejected(
-            api, "is not on branch 'main' \\(comparison status 'diverged'\\)"
-        )
-
-    def test_rejects_commit_ahead_of_branch(self) -> None:
-        api = make_api(make_run(head_sha=OTHER_SHA), comparisons={OTHER_SHA: "ahead"})
-        self.assert_rejected(api, "comparison status 'ahead'")
-
-    def test_rejects_unknown_commit(self) -> None:
-        api = make_api(make_run(head_sha=OTHER_SHA), comparisons={})
-        self.assert_rejected(api, "comparison status 'unknown'")
-
-    def test_rejects_invalid_head_commit(self) -> None:
-        self.assert_rejected(make_api(make_run(head_sha="main")), "invalid head commit")
-
-    def test_rejects_unknown_run(self) -> None:
-        self.assert_rejected(FakeGitHubApi({}), "doesn't exist")
+    def test_rejects_artifact_without_packages(self) -> None:
+        self.assert_rejected(make_api(), "has no packages", [])
 
     def test_rejects_invalid_arguments(self) -> None:
-        api = make_api(make_run())
+        api = make_api()
         with self.assertRaisesRegex(ArtifactOriginError, "Invalid repository"):
-            verify_artifact_origin(api, "worker", RUN_ID)
+            verify_artifact_origin(api, "worker", RUN_ID, [PACKAGE])
         with self.assertRaisesRegex(ArtifactOriginError, "Invalid run ID"):
-            verify_artifact_origin(api, REPOSITORY, "42/../1")
+            verify_artifact_origin(api, REPOSITORY, "42/../1", [PACKAGE])
         self.assertEqual(api.requests, [])
 
 

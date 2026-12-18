@@ -39,7 +39,9 @@ To publish a package to this repository, your worker repository must build the p
 
 ### Prerequisites
 
-Packages must be submitted from a protected branch of your repository.
+Packages must be submitted from a run of a push or merge to a protected branch of your repository, or from a manual run on that branch. Runs on tags, pull requests and other events are rejected.
+
+The submit action attests every package, and the processing workflow checks these attestations. The job that submits therefore needs the permissions `id-token: write` and `attestations: write`, see the example below. Your repository must be public. Artifact attestations of private repositories need GitHub Enterprise Cloud, and the uploader app can't read their artifacts.
 
 Your repository must have access to the following organization-level secrets:
 
@@ -63,6 +65,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # Sign the attestations of the packages.
+      attestations: write # Store the attestations in this repository.
     steps:
       - uses: actions/checkout@v7
 

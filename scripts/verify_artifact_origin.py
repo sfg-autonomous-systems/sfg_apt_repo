@@ -1,24 +1,32 @@
 #!/usr/bin/env python3
-"""Verify that a submitted artifact was built from the code of a protected branch.
+"""Verify that submitted packages were built by a run on a protected branch.
 
 Only packages built from the code of a protected branch may reach the production releases. Whether
 the branch also requires reviews isn't checked: GitHub reports a branch as protected for any rule,
 e.g. only "Restrict deletions". Admins check this before granting a repository access to the
-submitter secrets, see the README. The workflow run that uploaded the artifact must:
+submitter secrets, see the README.
 
-    - be started by "push" or "workflow_dispatch", so it ran the code of its head commit, unlike
+The submit action attests every package: GitHub signs a certificate for the package's SHA-256 with
+the facts of the run, taken from the run's OIDC token, so the submitting workflow can't change
+them. "gh attestation verify" checks the signature and that a workflow of the submitting repository's
+owner signed it. That can also be a reusable workflow in another repository of the organization: the
+certificate still describes the calling run. Each package must then have an attestation whose
+certificate says that:
+
+    - it was signed by the submitted run (any attempt),
+    - the run built the code of the submitting repository itself, not of a fork,
+    - the run was started by "push" or "workflow_dispatch", so it ran the code of its ref, unlike
       e.g. "pull_request", which runs a merge commit,
-    - run in the submitting repository itself, not in a fork,
-    - name a protected branch of that repository as its head branch,
-    - have a head commit that is on that branch: its head or one of its ancestors.
+    - the run's ref is a branch ("refs/heads/..."), and that branch is protected.
 
-The head branch name alone proves nothing. A tag or a branch in a fork can have the name of a
-protected branch, and the API reads a name like "main#x" as "main", because "#" starts the URL
-fragment. So the name is validated, the branch the API returns must have the same name, and the head
-commit must be on it.
+The full ref matters: a run on a tag "main" reports "main" as its head branch in the API, and the
+tag can point at any commit, e.g. one inside a merged pull request that was never reviewed on its
+own. A run on a branch always runs the commit that a push or a merge made the branch's head, or
+for a manual run the head at that time. The branch name is validated before it is used in a URL:
+the API reads "main#x" as "main", because "#" starts the URL fragment.
 
 Usage:
-    verify_artifact_origin.py --repository <owner/name> --run-id <run ID>
+    verify_artifact_origin.py --repository <owner/name> --run-id <run ID> <package.deb>...
 
 The GitHub CLI reads its token from GH_TOKEN.
 """
@@ -29,16 +37,15 @@ import re
 import subprocess
 import sys
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Any
 
 ALLOWED_EVENTS = ("push", "workflow_dispatch")
-# Statuses of the comparison "<branch head>...<run head>" if the run head is on the branch.
-ON_BRANCH_STATUSES = ("identical", "behind")
+BRANCH_REF_PREFIX = "refs/heads/"
 REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 RUN_ID_PATTERN = re.compile(r"^[0-9]+$")
 # Stricter than git: no characters with a meaning in URLs, such as "#", "%" or "?".
 BRANCH_NAME_PATTERN = re.compile(r"^[A-Za-z0-9._/-]+$")
-COMMIT_SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 
 
 class ArtifactOriginError(Exception):
@@ -50,6 +57,18 @@ class GitHubApi(ABC):
     def get(self, endpoint: str) -> dict[str, Any] | None:
         """Return the JSON object of a GET request, or None if the API answers 404."""
 
+    @abstractmethod
+    def verify_attestations(
+        self, package: Path, repository: str
+    ) -> list[dict[str, Any]]:
+        """Return the certificates of the package's attestations of the repository.
+
+        Only attestations signed by a workflow of the repository's owner are returned, which may be
+        a reusable workflow in another repository.
+
+        Raises ArtifactOriginError if the package has no attestation with a valid signature.
+        """
+
 
 class GitHubCliApi(GitHubApi):
     def get(self, endpoint: str) -> dict[str, Any] | None:
@@ -57,81 +76,143 @@ class GitHubCliApi(GitHubApi):
             ["gh", "api", endpoint], capture_output=True, text=True, check=False
         )
         if result.returncode == 0:
-            return json.loads(result.stdout)
+            answer = json.loads(result.stdout)
+            if not isinstance(answer, dict):
+                raise ArtifactOriginError(
+                    f"'gh api {endpoint}' didn't return a JSON object."
+                )
+            return answer
         if "HTTP 404" in result.stderr:
             return None
         raise ArtifactOriginError(
             f"'gh api {endpoint}' failed: {result.stderr.strip()}"
         )
 
+    def verify_attestations(
+        self, package: Path, repository: str
+    ) -> list[dict[str, Any]]:
+        result = subprocess.run(
+            [
+                "gh",
+                "attestation",
+                "verify",
+                str(package),
+                # "--repo" would require the signing workflow to be in the repository itself.
+                "--owner",
+                repository.split("/")[0],
+                "--format",
+                "json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            raise ArtifactOriginError(
+                f"'{package.name}' has no valid attestation of '{repository}': "
+                f"{result.stderr.strip()}"
+            )
+        try:
+            certificates = [
+                entry["verificationResult"]["signature"]["certificate"]
+                for entry in json.loads(result.stdout)
+            ]
+        except (TypeError, KeyError):
+            certificates = None
+        if not certificates or not all(isinstance(c, dict) for c in certificates):
+            raise ArtifactOriginError(
+                f"'gh attestation verify' returned unexpected JSON for '{package.name}'."
+            )
+        return certificates
 
-def verify_artifact_origin(api: GitHubApi, repository: str, run_id: str) -> str:
-    """Return the protected branch the run built from, or raise ArtifactOriginError."""
+
+def get_branch_name(
+    certificate: dict[str, Any], package: Path, repository: str, run_id: str
+) -> str:
+    """Return the branch of an attestation of the submitted run, or raise ArtifactOriginError."""
+    source = certificate.get("sourceRepositoryURI") or ""
+    if source.lower() != f"https://github.com/{repository}".lower():
+        raise ArtifactOriginError(
+            f"'{package.name}' was built from '{source}', not from '{repository}'."
+        )
+
+    event = certificate.get("buildTrigger") or ""
+    if event not in ALLOWED_EVENTS:
+        raise ArtifactOriginError(
+            f"'{package.name}' was built by run {run_id}, started by '{event}'. Only runs "
+            f"started by {', '.join(repr(allowed) for allowed in ALLOWED_EVENTS)} may submit "
+            "packages."
+        )
+
+    ref = certificate.get("sourceRepositoryRef") or ""
+    if not ref.startswith(BRANCH_REF_PREFIX):
+        raise ArtifactOriginError(
+            f"'{package.name}' was built by run {run_id} on '{ref}', which is not a branch. "
+            "Runs on tags can't submit packages."
+        )
+    branch_name = ref.removeprefix(BRANCH_REF_PREFIX)
+    if not BRANCH_NAME_PATTERN.match(branch_name):
+        raise ArtifactOriginError(
+            f"'{package.name}' was built on the invalid branch '{branch_name}'. Allowed "
+            "characters: A-Z, a-z, 0-9, '.', '_', '/', '-'."
+        )
+    return branch_name
+
+
+def verify_artifact_origin(
+    api: GitHubApi, repository: str, run_id: str, packages: list[Path]
+) -> str:
+    """Return the protected branch the packages were built on, or raise ArtifactOriginError."""
     if not REPOSITORY_PATTERN.match(repository):
         raise ArtifactOriginError(f"Invalid repository '{repository}'.")
     if not RUN_ID_PATTERN.match(run_id):
         raise ArtifactOriginError(f"Invalid run ID '{run_id}'.")
+    if not packages:
+        raise ArtifactOriginError("The artifact has no packages.")
 
-    run = api.get(f"repos/{repository}/actions/runs/{run_id}")
-    if run is None:
-        raise ArtifactOriginError(f"Run {run_id} of '{repository}' doesn't exist.")
-
-    event = run.get("event") or ""
-    if event not in ALLOWED_EVENTS:
-        raise ArtifactOriginError(
-            f"Run {run_id} was started by '{event}'. Only runs started by "
-            f"{', '.join(repr(allowed) for allowed in ALLOWED_EVENTS)} may submit packages."
+    # Every attempt of a run signs its own attestation, see "/attempts/<n>".
+    run_pattern = re.compile(
+        rf"^https://github\.com/{re.escape(repository)}/actions/runs/{run_id}/attempts/[0-9]+$",
+        re.IGNORECASE,
+    )
+    branch_names = set()
+    for package in packages:
+        certificates = [
+            certificate
+            for certificate in api.verify_attestations(package, repository)
+            if run_pattern.match(certificate.get("runInvocationURI") or "")
+        ]
+        if not certificates:
+            raise ArtifactOriginError(
+                f"'{package.name}' has no attestation of run {run_id}. Submit packages with "
+                "the submit action of this repository."
+            )
+        branch_names.update(
+            get_branch_name(certificate, package, repository, run_id)
+            for certificate in certificates
         )
 
-    head_repository = (run.get("head_repository") or {}).get("full_name") or ""
-    if head_repository.lower() != repository.lower():
+    # All attestations come from one run, so they have one ref.
+    if len(branch_names) != 1:
         raise ArtifactOriginError(
-            f"Run {run_id} built code of '{head_repository}', not of '{repository}'."
+            f"The attestations of run {run_id} name several branches: "
+            f"{', '.join(sorted(branch_names))}."
         )
-
-    branch_name = run.get("head_branch") or ""
-    if not BRANCH_NAME_PATTERN.match(branch_name):
-        raise ArtifactOriginError(
-            f"Run {run_id} has the invalid head branch '{branch_name}'. Allowed characters: "
-            "A-Z, a-z, 0-9, '.', '_', '/', '-'."
-        )
-
-    head_sha = run.get("head_sha") or ""
-    if not COMMIT_SHA_PATTERN.match(head_sha):
-        raise ArtifactOriginError(
-            f"Run {run_id} has the invalid head commit '{head_sha}'."
-        )
+    branch_name = branch_names.pop()
 
     branch = api.get(f"repos/{repository}/branches/{branch_name}")
     if branch is None or branch.get("name") != branch_name:
-        raise ArtifactOriginError(
-            f"'{branch_name}' is not a branch of '{repository}'. Runs on tags can't submit "
-            "packages."
-        )
+        raise ArtifactOriginError(f"'{branch_name}' is not a branch of '{repository}'.")
     if branch.get("protected") is not True:
         raise ArtifactOriginError(
             f"Branch '{branch_name}' of '{repository}' is not protected."
-        )
-
-    branch_sha = (branch.get("commit") or {}).get("sha") or ""
-    if not COMMIT_SHA_PATTERN.match(branch_sha):
-        raise ArtifactOriginError(
-            f"Branch '{branch_name}' has the invalid head commit '{branch_sha}'."
-        )
-
-    comparison = api.get(f"repos/{repository}/compare/{branch_sha}...{head_sha}")
-    status = (comparison or {}).get("status") or "unknown"
-    if status not in ON_BRANCH_STATUSES:
-        raise ArtifactOriginError(
-            f"Commit {head_sha} of run {run_id} is not on branch '{branch_name}' "
-            f"(comparison status '{status}')."
         )
     return branch_name
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Verify that a submitted artifact was built from a protected branch."
+        description="Verify that submitted packages were built by a run on a protected branch."
     )
     parser.add_argument(
         "--repository", required=True, help="submitting repository, e.g. owner/name"
@@ -139,18 +220,22 @@ def main() -> None:
     parser.add_argument(
         "--run-id", required=True, help="ID of the run that uploaded the artifact"
     )
+    parser.add_argument("packages", nargs="*", type=Path, help="submitted packages")
     arguments = parser.parse_args()
 
     try:
         branch_name = verify_artifact_origin(
-            GitHubCliApi(), arguments.repository, arguments.run_id
+            GitHubCliApi(),
+            arguments.repository,
+            arguments.run_id,
+            arguments.packages,
         )
     except ArtifactOriginError as error:
         print(f"Error: {error}", file=sys.stderr)
         sys.exit(1)
     print(
         f"Artifact origin verified: run {arguments.run_id} of '{arguments.repository}' built "
-        f"protected branch '{branch_name}'."
+        f"{len(arguments.packages)} package(s) on protected branch '{branch_name}'."
     )
 
 
