@@ -78,8 +78,10 @@ runs:
       env:
         GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         ARTIFACT_NAME_INPUT: ${{ inputs.artifact_name }}
-        # The branch after "@" in the caller's "uses". It selects the branch that processes the packages:
-        # The default branch uses the production releases, others the test ones.
+        # The ref the caller pinned this action to (the part after "@" in "uses:").
+        # We dispatch the processing workflow on the same ref in sfg_apt_repo, so
+        # "@main" uploads to the production releases and any other branch
+        # uploads to the test ones.
         ACTION_REF: ${{ github.action_ref }}
       shell: bash
       run: |

@@ -72,7 +72,7 @@ jobs:
             valid=false
           fi
           # "shared" stores the packages in the shared release. The distributions are listed in
-          # "distributions.txt"; empty lines and comments are skipped.
+          # "distributions.txt". Empty lines and comments are skipped.
           distributions=$(awk '{ $1 = $1 } $0 != "" && !/^#/' "distributions.txt")
           if [[ ! "${DISTRIBUTION}" =~ ^[a-z]+$ ]] ||
             { [ "${DISTRIBUTION}" != shared ] && ! grep -Fxq -- "${DISTRIBUTION}" <<<"${distributions}"; }; then
