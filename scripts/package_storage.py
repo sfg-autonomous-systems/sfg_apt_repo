@@ -613,13 +613,13 @@ def upload_packages(
         )
 
 
-def parse_distributions(content: str) -> list[str]:
-    """Return the distributions in the content of "distributions.txt".
+def parse_distributions(content: str) -> frozenset[str]:
+    """Return the distributions in the content of a distributions file.
 
     One distribution per line; empty lines and lines starting with "#" are ignored. "shared" is not
     a distribution and must not be listed.
     """
-    distributions: list[str] = []
+    distributions: set[str] = set()
     for line in content.splitlines():
         name = line.strip()
         if not name or name.startswith("#"):
@@ -629,12 +629,11 @@ def parse_distributions(content: str) -> list[str]:
             raise ReleaseError(
                 f"'{SHARED_RELEASE_NAME}' is not a distribution and must not be listed."
             )
-        if name not in distributions:
-            distributions.append(name)
-    return distributions
+        distributions.add(name)
+    return frozenset(distributions)
 
 
-def read_distributions(filepath: Path) -> list[str]:
+def read_distributions(filepath: Path) -> frozenset[str]:
     """Return the distributions listed in a file, see parse_distributions()."""
     distributions = parse_distributions(filepath.read_text())
     if not distributions:
@@ -643,11 +642,12 @@ def read_distributions(filepath: Path) -> list[str]:
 
 
 def list_missing_releases(
-    store: PackageStore, distributions: list[str]
+    store: PackageStore, distributions: frozenset[str]
 ) -> list[PackageRelease]:
     """Return the required releases that don't exist: "shared" and one per listed distribution."""
     releases = [
-        store.get_release(name) for name in (SHARED_RELEASE_NAME, *distributions)
+        store.get_release(name)
+        for name in (SHARED_RELEASE_NAME, *sorted(distributions))
     ]
     return [release for release in releases if not release.exists()]
 
@@ -656,7 +656,7 @@ def get_missing_releases_error(releases: list[PackageRelease]) -> ReleaseError:
     tags = ", ".join(f"'{release.tag}'" for release in releases)
     return ReleaseError(
         f"Missing release(s): {tags}. Nothing was uploaded or published.\n"
-        "  - If a distribution was just added to 'distributions.txt', wait for the 'Build Internal "
+        "  - If a distribution was just added to the list of distributions, wait for the 'Build Internal "
         "Packages' run of that push, or re-run it if it failed.\n"
         "  - If a release was deleted, see 'Restore a Deleted Release' in the README."
     )
@@ -664,8 +664,8 @@ def get_missing_releases_error(releases: list[PackageRelease]) -> ReleaseError:
 
 def ensure_releases_exist(
     store: PackageStore,
-    distributions: list[str],
-    new_distributions: list[str] | None = None,
+    distributions: frozenset[str],
+    new_distributions: frozenset[str] = frozenset(),
 ) -> None:
     """Create the releases of new distributions, and fail if any other required release is missing.
 
@@ -676,9 +676,7 @@ def ensure_releases_exist(
     missing = list_missing_releases(store, distributions)
     if store.tag_prefix != TEST_TAG_PREFIX:
         deleted = [
-            release
-            for release in missing
-            if release.name not in (new_distributions or [])
+            release for release in missing if release.name not in new_distributions
         ]
         if deleted:
             raise get_missing_releases_error(deleted)
@@ -688,9 +686,9 @@ def ensure_releases_exist(
 
 
 def download_packages(
-    store: PackageStore, packages_directory: Path, distributions: list[str]
+    store: PackageStore, packages_directory: Path, distributions: frozenset[str]
 ) -> None:
-    """Recreate packages/<distribution>/ from the releases of the listed distributions.
+    """Recreate "packages/<distribution>/" from the releases of the listed distributions.
 
     The shared packages are hard-linked into every distribution directory. Fails if a required
     release is missing, instead of silently dropping its packages. Releases of distributions that
@@ -711,7 +709,7 @@ def download_packages(
         shutil.rmtree(packages_directory)
     with tempfile.TemporaryDirectory(dir=packages_directory.parent) as shared_directory:
         shared_filepaths = shared.download(Path(shared_directory))
-        for distribution in distributions:
+        for distribution in sorted(distributions):
             release = store.get_release(distribution)
             distribution_directory = packages_directory / distribution
             release.download(distribution_directory)

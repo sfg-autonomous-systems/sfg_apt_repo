@@ -14,12 +14,13 @@ A package is only built if its canonical filename is missing from its release, s
 "scripts/package_storage.py". Built packages are written to "build/<release name>". With --upload,
 they are uploaded to their releases afterwards.
 
-The distributions are listed in "distributions.txt". With --upload, the releases of distributions that
-were added to it in the commit range are created. Any other missing release is an error, because it was
+--distributions is the file listing the distributions, usually "distributions.txt". With --upload, the
+releases of distributions that were added to it in the commit range are created. Any other missing release is an error, because it was
 deleted.
 
 Usage:
-    build_internal_packages.py <repository options> [--upload] [--diff-base <commit> --diff-head <commit>]
+    build_internal_packages.py <repository options> --distributions <file> [--upload]
+        [--diff-base <commit> --diff-head <commit>]
 
 The repository options select the releases, see "scripts/release_assets.py". The optional commit
 range is also used to warn when a package source changed without a version bump. The GitHub CLI
@@ -55,7 +56,6 @@ DISTRIBUTION_PLACEHOLDER = "@DISTRIBUTION@"
 REPOSITORY_DIRECTORY = Path(__file__).resolve().parent.parent
 SOURCE_DIRECTORY = REPOSITORY_DIRECTORY / "src"
 BUILD_DIRECTORY = REPOSITORY_DIRECTORY / "build"
-DISTRIBUTIONS_FILEPATH = REPOSITORY_DIRECTORY / "distributions.txt"
 
 
 def uses_placeholder(tree: Path) -> bool:
@@ -87,8 +87,10 @@ def replace_placeholder(tree: Path, distribution: str, version: str) -> None:
     control_filepath.write_text("\n".join(lines) + "\n")
 
 
-def list_new_distributions(distributions: list[str], diff_base: str) -> list[str]:
-    """Return the distributions that were not listed yet in the commit diff_base.
+def list_new_distributions(
+    distributions: frozenset[str], filepath: Path, diff_base: str
+) -> frozenset[str]:
+    """Return the distributions that were not listed yet in the file at filepath in the commit diff_base.
 
     Returns none if the commit is unknown, e.g. for manual runs or after a force push.
     """
@@ -96,26 +98,27 @@ def list_new_distributions(distributions: list[str], diff_base: str) -> list[str
     def run_git(*arguments: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["git", *arguments],
-            cwd=REPOSITORY_DIRECTORY,
+            cwd=filepath.resolve().parent,
             capture_output=True,
             text=True,
             check=False,
         )
 
     if not diff_base or run_git("cat-file", "-e", f"{diff_base}^{{commit}}").returncode:
-        return []
+        return frozenset()
 
-    filename = DISTRIBUTIONS_FILEPATH.name
+    # Paths in git commands are relative to the working directory, the file's directory.
+    filename = filepath.name
     if not run_git("ls-tree", "--name-only", diff_base, "--", filename).stdout:
         return distributions  # The file itself is new.
 
-    result = run_git("show", f"{diff_base}:{filename}")
+    result = run_git("show", f"{diff_base}:./{filename}")
     if result.returncode != 0:
         raise ReleaseError(
             f"Could not read '{filename}' of commit '{diff_base}': {result.stderr.strip()}"
         )
     previous_distributions = parse_distributions(result.stdout)
-    return [name for name in distributions if name not in previous_distributions]
+    return distributions - previous_distributions
 
 
 def has_source_changed(source_directory: Path, diff_base: str, diff_head: str) -> bool:
@@ -134,7 +137,7 @@ def has_source_changed(source_directory: Path, diff_base: str, diff_head: str) -
 
 def build_packages(
     store: PackageStore,
-    distributions: list[str],
+    distributions: frozenset[str],
     diff_base: str = "",
     diff_head: str = "",
 ) -> dict[str, list[Path]]:
@@ -142,7 +145,7 @@ def build_packages(
 
     The optional commit range is only used to warn about source changes without a version bump.
     """
-    print(f"Distributions: {', '.join(distributions)}")
+    print(f"Distributions: {', '.join(sorted(distributions))}")
     if BUILD_DIRECTORY.exists():
         shutil.rmtree(BUILD_DIRECTORY)
 
@@ -154,7 +157,9 @@ def build_packages(
             control = read_control_file(source_directory / "DEBIAN" / "control")
             distribution_specific = uses_placeholder(source_directory)
             release_names = (
-                distributions if distribution_specific else [SHARED_RELEASE_NAME]
+                sorted(distributions)
+                if distribution_specific
+                else [SHARED_RELEASE_NAME]
             )
 
             all_packages_exist = True
@@ -216,6 +221,12 @@ def main() -> None:
     )
     add_repository_arguments(parser)
     parser.add_argument(
+        "--distributions",
+        required=True,
+        type=Path,
+        help="file listing the distributions, e.g. distributions.txt",
+    )
+    parser.add_argument(
         "--upload",
         action="store_true",
         help="upload the built packages to their releases",
@@ -230,12 +241,14 @@ def main() -> None:
 
     try:
         store = PackageStore.from_arguments(arguments)
-        distributions = read_distributions(DISTRIBUTIONS_FILEPATH)
+        distributions = read_distributions(arguments.distributions)
         if arguments.upload:
             ensure_releases_exist(
                 store,
                 distributions,
-                list_new_distributions(distributions, arguments.diff_base),
+                list_new_distributions(
+                    distributions, arguments.distributions, arguments.diff_base
+                ),
             )
         built = build_packages(
             store, distributions, arguments.diff_base, arguments.diff_head

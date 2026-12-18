@@ -117,7 +117,7 @@ class PackageStorageTest(unittest.TestCase):
 
     def download(self) -> Path:
         packages_directory = self.directory / "packages"
-        download_packages(self.store, packages_directory, ["jammy", "noble"])
+        download_packages(self.store, packages_directory, frozenset({"jammy", "noble"}))
         return packages_directory
 
     def labels(self, tag: str) -> set[str]:
@@ -314,30 +314,36 @@ class PackageStorageTest(unittest.TestCase):
         store = PackageStore(self.api, "", TRUSTED_UPLOADER)
         for tag in ("shared", "jammy"):
             self.api.create_release(tag)
-        ensure_releases_exist(store, ["jammy", "noble"], ["noble"])
+        ensure_releases_exist(
+            store, frozenset({"jammy", "noble"}), frozenset({"noble"})
+        )
         self.assertIn("noble", self.api.releases)
 
         # "jammy" was deleted: nothing is created, not even the release of the new distribution.
         del self.api.releases["jammy"]
         with self.assertRaisesRegex(ReleaseError, r"Missing release\(s\): 'jammy'\."):
-            ensure_releases_exist(store, ["jammy", "noble", "resolute"], ["resolute"])
+            ensure_releases_exist(
+                store,
+                frozenset({"jammy", "noble", "resolute"}),
+                frozenset({"resolute"}),
+            )
         self.assertNotIn("jammy", self.api.releases)
         self.assertNotIn("resolute", self.api.releases)
 
     def test_deleted_shared_release_is_not_recreated(self) -> None:
         store = PackageStore(self.api, "", TRUSTED_UPLOADER)
         with self.assertRaisesRegex(ReleaseError, r"Missing release\(s\): 'shared'\."):
-            ensure_releases_exist(store, ["jammy"], ["jammy"])
+            ensure_releases_exist(store, frozenset({"jammy"}), frozenset({"jammy"}))
 
     def test_missing_test_releases_are_always_created(self) -> None:
         self.api.releases.clear()
-        ensure_releases_exist(self.store, ["jammy"])
+        ensure_releases_exist(self.store, frozenset({"jammy"}))
         self.assertEqual(set(self.api.releases), {"test-shared", "test-jammy"})
 
     def test_read_distributions(self) -> None:
         filepath = self.directory / "distributions.txt"
         filepath.write_text("# Comment\n\njammy\n  noble  \njammy\n")
-        self.assertEqual(read_distributions(filepath), ["jammy", "noble"])
+        self.assertEqual(read_distributions(filepath), {"jammy", "noble"})
         for invalid in ("shared\n", "Jammy\n", "jammy noble\n", "# Comment\n"):
             filepath.write_text(invalid)
             with self.assertRaises(ReleaseError):
