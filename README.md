@@ -198,7 +198,7 @@ Aptly requires a passphrase-less GPG key to sign the repository automatically du
    The publish workflow fails if the signing key from `GPG_KEY_ID` isn't in the keyring of the newest `sfg-apt-source` package of every distribution.
 
 > [!note]
-> **Rotating the signing key**, e.g. if it was compromised: Clients only trust the keys in the keyring shipped by `sfg-apt-source`, so a new key must reach them before it signs the repository. The publish workflow fails if the signing key isn't in the keyring of the newest published `sfg-apt-source` package.
+> **Rotating the signing key**, e.g. if it was compromised. Clients only trust the keys in the keyring shipped by `sfg-apt-source`, so a new key must reach them before it signs the repository. The publish workflow fails if the signing key isn't in the keyring of the newest published `sfg-apt-source` package.
 >
 > 1. Generate a new key as described in steps 1 and 2 above.
 > 2. Ship the old and the new public key. The old public key is taken from the committed keyring:
@@ -328,7 +328,7 @@ Every upload is checked before anything is uploaded, see [scripts/package_storag
 
 The releases are the only copy of the packages. Deleting a release deletes every package in it, and unlike git there is no history to recover from.
 
-GitHub has no per-release permissions: everyone with write access to this repository can upload and delete releases and their assets. Tag rulesets don't help, because they only protect the tag, not the release attached to it. The scripts therefore only publish assets uploaded by the uploader app. Keep write access to this repository limited to the people who maintain it. Developers submit packages through the action and only need read access.
+GitHub has no per-release permissions. Everyone with write access to this repository can upload and delete releases and their assets. Tag rulesets don't help, because they only protect the tag, not the release attached to it. The scripts therefore only publish assets uploaded by the uploader app. Keep write access to this repository limited to the people who maintain it. Developers submit packages through the action and only need read access.
 
 Keep **Settings** > **General** > **Releases** > **Enable release immutability** disabled. The releases are updated with new assets over time.
 
@@ -344,7 +344,7 @@ Runs on other branches use the `test-` releases, see [Package Storage](#package-
 
 1. Delete existing `test-` releases and their tags to start from scratch.
 2. Run the build internal packages workflow by hand on the test branch. It creates the test releases.
-3. Optionally, submit packages from another repository: Replace `@main` with `@<test branch>` where its pipeline uses the [submit packages action](.github/actions/submit_packages/action.yaml). The submitting branch doesn't have to be protected, but the repository must be public, because the workflow's own token can't read artifacts of private ones.
+3. Optionally, submit packages from another repository. Replace `@main` with `@<test branch>` where its pipeline uses the [submit packages action](.github/actions/submit_packages/action.yaml). The submitting branch doesn't have to be protected, but the repository must be public, because the workflow's own token can't read artifacts of private ones.
 4. Run the publish package(s) workflow by hand on the test branch. It only starts automatically for the default branch.
 5. Delete the `test-` releases and their tags.
 
