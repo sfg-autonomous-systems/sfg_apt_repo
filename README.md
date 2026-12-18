@@ -203,18 +203,22 @@ Aptly requires a passphrase-less GPG key to sign the repository automatically du
 
 ### Workflow Overview
 
-On the default branch, packages reach the live site in two steps: two workflows upload them to the releases, then one workflow rebuilds the whole site from the releases. For other branches and pull requests, see [When the Workflows Run](#when-the-workflows-run).
+On the default branch, packages reach the live site in two steps. Two workflows upload them to the releases, then one workflow rebuilds the whole site from the releases. For other branches and pull requests, see [When the Workflows Run](#when-the-workflows-run).
 
 ```mermaid
-%%{init: {"flowchart": {"defaultRenderer": "elk"}}}%%
-
+---
+config:
+  layout: elk
+  elk:
+    cycleBreakingStrategy: MODEL_ORDER
+---
 flowchart LR
     classDef component fill:transparent,stroke:#6e7681,stroke-width:2px;
     classDef external fill:transparent,stroke:#adb1b2,stroke-width:2px,stroke-dasharray: 5 5;
     classDef workflow fill:transparent,stroke:#ffd00b,stroke-width:2px;
 
     Developer(["<b>Developer's Pipeline</b><br/>submits packages"]):::external
-    Push(["<b>Push to main</b><br/>changes src/ or distributions.txt"]):::external
+    Push(["<b>Push to main</b><br/>changes #quot;src/#quot; or #quot;distributions.txt#quot;"]):::external
     Process[["<b>Process Submitted Package(s)</b><br/>checks and uploads the packages"]]:::workflow
     Build[["<b>Build Internal Packages</b><br/>uploads missing internal packages and<br/>creates releases of new distributions"]]:::workflow
     Releases[("<b>GitHub Releases</b><br/>shared, jammy, noble, ...")]:::component
@@ -227,20 +231,22 @@ flowchart LR
     Build -->|uploads| Releases
     Process -.->|starts on success| Publish
     Build -.->|starts on success| Publish
-    Releases -->|all packages| Publish
+    Publish -->|downloads| Releases
     Publish --> Site
 
     linkStyle default stroke:#adb1b2,stroke-width:2px;
     linkStyle 4,5 stroke:#adb1b2,stroke-width:2px,stroke-dasharray: 5 5;
 ```
 
-*Dashed: trigger · Yellow: workflow · Cylinder: package storage*
+*Yellow: GitHub Actions workflow*
 
 On the default branch, all three workflows check that the `shared` release and the release of every distribution in [distributions.txt](distributions.txt) exist:
 
 ```mermaid
-%%{init: {"flowchart": {"defaultRenderer": "elk"}}}%%
-
+---
+config:
+  layout: elk
+---
 flowchart LR
     classDef component fill:transparent,stroke:#6e7681,stroke-width:2px;
     classDef workflow fill:transparent,stroke:#ffd00b,stroke-width:2px;
@@ -266,17 +272,17 @@ See [Package Storage](#package-storage) for the details and [Restore a Deleted R
 
 Only the default branch changes the production releases and the live site. Pull requests only check, and other branches only use the `test-` releases when someone starts a workflow there on purpose.
 
-| Event                                    | What runs                                                                                                                                                    |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Push to another branch                   | Nothing                                                                                                                                                      |
-| Pull request                             | The run tests workflow, if `scripts/`, `tests/` or `distributions.txt` changed. The build internal packages workflow, if `src/`, its scripts or `distributions.txt` changed: it builds the missing versions and uploads nothing |
-| Push to the default branch, e.g. a merge | The same, but the build internal packages workflow uploads to the production releases and creates the releases of new distributions. The publish package(s) workflow follows and deploys |
-| Submission with `@main`                  | The process submitted package(s) workflow uploads to the production releases. The publish package(s) workflow follows and deploys |
-| Submission with `@<branch>`              | The process submitted package(s) workflow uploads to the `test-` releases |
-| Build internal packages by hand on the default branch | Uploads the missing versions to the production releases, but creates no releases and doesn't warn. The publish package(s) workflow follows and deploys |
-| Build internal packages by hand on another branch | Uploads the missing versions to the `test-` releases |
-| Publish package(s) by hand on the default branch | Rebuilds and deploys the live site |
-| Publish package(s) by hand on another branch | Rebuilds from the `test-` releases without deploying |
+| Event                                                 | What runs                                                                                                                                                                                                                        |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Push to another branch                                | Do nothing.                                                                                                                                                                                                                      |
+| Pull request                                          | The run tests workflow, if `scripts/`, `tests/` or `distributions.txt` changed. The build internal packages workflow, if `src/`, its scripts or `distributions.txt` changed. It builds the missing versions and uploads nothing. |
+| Push to the default branch, e.g. a merge              | The same, but the build internal packages workflow uploads to the production releases and creates the releases of new distributions. The publish package(s) workflow follows and deploys.                                        |
+| Submission with `@main`                               | The process submitted package(s) workflow uploads to the production releases. The publish package(s) workflow follows and deploys.                                                                                               |
+| Submission with `@<branch>`                           | The process submitted package(s) workflow uploads to the `test-` releases.                                                                                                                                                       |
+| Build internal packages by hand on the default branch | Uploads the missing versions to the production releases, but creates no releases and doesn't warn. The publish package(s) workflow follows and deploys.                                                                          |
+| Build internal packages by hand on another branch     | Uploads the missing versions to the `test-` releases.                                                                                                                                                                            |
+| Publish package(s) by hand on the default branch      | Rebuilds and deploys the live site.                                                                                                                                                                                              |
+| Publish package(s) by hand on another branch          | Rebuilds from the `test-` releases without deploying.                                                                                                                                                                            |
 
 The [run tests workflow](.github/workflows/run_tests.yaml) can't be started by hand. The [process submitted package(s) workflow](.github/workflows/process_submitted_packages.yaml) can, but it is meant to be started by the [submit packages action](.github/actions/submit_packages/action.yaml), and it also builds missing internal packages.
 
@@ -287,7 +293,7 @@ Pushes to other branches don't build or upload anything. All branches share the 
 Debian packages are stored as assets of these GitHub releases:
 
 | Release               | Contents                                                         | Published into         |
-| -------------------   | ---------------------------------------------------------------- | ---------------------- |
+| --------------------- | ---------------------------------------------------------------- | ---------------------- |
 | `shared`              | Packages that are installable on every distribution, stored once | every distribution     |
 | `jammy`, `noble`, ... | Packages built for one Ubuntu distribution                       | that distribution only |
 
@@ -337,6 +343,6 @@ Runs on other branches use the `test-` releases, see [Package Storage](#package-
 
 Internal packages such as `sfg-apt-source` and `sfg-rosdep-index` are defined in `src/<package>` as raw `dpkg-deb` trees. The [build internal packages workflow](.github/workflows/build_internal_packages.yaml) uploads every version that isn't stored yet, so to release a change, bump `Version` in `DEBIAN/control`. To rebuild missing packages by hand, run that workflow manually.
 
-In pull requests and pushes to the default branch, the workflow warns if `src/<package>` changed but its version already exists, see [When the Workflows Run](#when-the-workflows-run). The run stays green, so check the log. Manual runs don't warn: to test a change on another branch, bump the version or delete the old package from the `test-` release, otherwise the old package is kept.
+In pull requests and pushes to the default branch, the workflow warns if `src/<package>` changed but its version already exists, see [When the Workflows Run](#when-the-workflows-run). The run stays green, so check the log. Manual runs don't warn. To test a change on another branch, bump the version or delete the old package from the `test-` release, otherwise the old package is kept.
 
 Files can contain the placeholder `@DISTRIBUTION@`, which is replaced with the Ubuntu codename, e.g. `jammy`. A package that uses it is built once per distribution with the version suffix `~<distribution>`, e.g. `sfg-apt-source_1.0.0~jammy_all.deb`, and stored in that distribution's release. A package without it is stored once in the `shared` release. A new distribution gets its packages when it is added to [distributions.txt](distributions.txt), see [Package Storage](#package-storage). The [publish package(s) workflow](.github/workflows/publish_packages.yaml) also serves the latest `sfg-apt-source` package of each distribution at the stable URL `sfg-apt-source_<distribution>.deb`.
